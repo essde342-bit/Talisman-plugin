@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "rustweapons:hazmat"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "rustweapons:hazmat"
+      }
+    ]
+  }
+}
