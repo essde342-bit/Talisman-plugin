@@ -33,8 +33,11 @@ jobs:
       - name: Build all plugins with Maven
         run: mvn --batch-mode --no-transfer-progress clean package
 
-      - name: Decode Hazmat item texture
-        run: base64 -d RustWeapons/resource-pack/assets/rustweapons/textures/item/hazmat.png.b64 > RustWeapons/resource-pack/assets/rustweapons/textures/item/hazmat.png
+      - name: Decode Hazmat textures
+        run: |
+          base64 -d RustWeapons/resource-pack/assets/rustweapons/textures/item/hazmat.png.b64 > RustWeapons/resource-pack/assets/rustweapons/textures/item/hazmat.png
+          base64 -d RustWeapons/resource-pack/assets/rustweapons/textures/entity/equipment/humanoid/hazmat.png.b64 > RustWeapons/resource-pack/assets/rustweapons/textures/entity/equipment/humanoid/hazmat.png
+          base64 -d RustWeapons/resource-pack/assets/rustweapons/textures/entity/equipment/humanoid_leggings/hazmat.png.b64 > RustWeapons/resource-pack/assets/rustweapons/textures/entity/equipment/humanoid_leggings/hazmat.png
 
       - name: Package RustWeapons resource pack
         run: |
