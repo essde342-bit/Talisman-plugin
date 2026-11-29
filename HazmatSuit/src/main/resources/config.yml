@@ -1,0 +1,8 @@
+protection:
+  # 0.30 means 30% less damage from RustWeapons firearms.
+  firearm-damage-reduction: 0.30
+
+radiation:
+  # Radiation mechanics are not active yet. The public API returns zero damage
+  # for a player wearing hazmat when a future radiation plugin calls it.
+  protection-enabled: true
