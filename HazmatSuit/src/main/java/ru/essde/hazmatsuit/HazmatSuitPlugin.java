@@ -106,7 +106,7 @@ public final class HazmatSuitPlugin extends JavaPlugin implements Listener, Comm
         EquippableComponent equippable = meta.getEquippable();
         equippable.setSlot(slot);
         equippable.setModel(equipmentAssetKey);
-        equippable.setSwappable(false);
+        equippable.setSwappable(slot == EquipmentSlot.CHEST);
         equippable.setDispensable(false);
         equippable.setDamageOnHurt(false);
         meta.setEquippable(equippable);
@@ -134,7 +134,7 @@ public final class HazmatSuitPlugin extends JavaPlugin implements Listener, Comm
      */
     public double getRadiationDamageAfterProtection(Player player, double incomingDamage) {
         if (incomingDamage <= 0) return incomingDamage;
-        return isWearingHazmat(player) ? 0.0 : incomingDamage;
+        return isWearingHazmat(player) && getConfig().getBoolean("radiation.protection-enabled", true) ? 0.0 : incomingDamage;
     }
 
     private void synchronizeSuit(Player player) {
