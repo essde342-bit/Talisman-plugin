@@ -1,0 +1,14 @@
+name: HazmatSuit
+version: 1.0.0
+main: ru.essde.hazmatsuit.HazmatSuitPlugin
+api-version: '1.21.4'
+author: essde
+description: Hazmat suit with firearm damage reduction and radiation protection API
+commands:
+  hazmat:
+    description: Hazmat suit management
+    usage: /hazmat give <игрок> [количество]
+permissions:
+  hazmatsuit.admin:
+    description: Allows giving hazmat suits
+    default: op
