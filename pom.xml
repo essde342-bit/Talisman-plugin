@@ -21,6 +21,7 @@
         <module>CratePlugin</module>
         <module>RTMap</module>
         <module>RustWeapons</module>
+        <module>HazmatSuit</module>
     </modules>
     <repositories>
         <repository>
