@@ -1,0 +1,8 @@
+messages:
+  prefix: "&8[&cVoidSMP&8] "
+  no-permission: "&cУ тебя нет прав на эту команду."
+  player-not-found: "&cИгрок не найден или не в сети."
+  invalid-duration: "&cНеверное время. Примеры: 10m, 2h, 7d, perm."
+  muted: "&cТы не можешь писать в чат. Причина: &f{reason}"
+  ban-screen: "&cТы забанен на VoidSMP\n&7Причина: &f{reason}\n&7Срок: &f{duration}"
+  kick-screen: "&cТы был кикнут\n&7Причина: &f{reason}"
