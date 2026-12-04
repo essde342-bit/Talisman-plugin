@@ -1,0 +1,56 @@
+name: Moderation
+version: 1.0.0
+main: ru.essde.moderation.ModerationPlugin
+api-version: '1.21.4'
+author: essde
+description: Moderation tools for VoidSMP
+commands:
+  ban:
+    description: Ban player for a duration
+    usage: /ban <игрок> <10m|2h|7d|perm> <причина>
+    permission: moderation.ban
+  mute:
+    description: Mute player for a duration
+    usage: /mute <игрок> <10m|2h|7d|perm> <причина>
+    permission: moderation.mute
+  kick:
+    description: Kick a player
+    usage: /kick <игрок> <причина>
+    permission: moderation.kick
+  banip:
+    description: Ban player's known IP
+    usage: /banip <игрок|IP> <10m|2h|7d|perm> <причина>
+    permission: moderation.banip
+  inv:
+    description: Open editable player inventory
+    usage: /inv <игрок>
+    aliases: [invsee]
+    permission: moderation.inv
+  gm:
+    description: Change gamemode
+    usage: /gm <0|1|2|3> [игрок]
+    aliases: [gamemode]
+    permission: moderation.gm
+permissions:
+  moderation.admin:
+    description: All Moderation permissions
+    default: op
+    children:
+      moderation.ban: true
+      moderation.mute: true
+      moderation.kick: true
+      moderation.banip: true
+      moderation.inv: true
+      moderation.gm: true
+  moderation.ban:
+    default: op
+  moderation.mute:
+    default: op
+  moderation.kick:
+    default: op
+  moderation.banip:
+    default: op
+  moderation.inv:
+    default: op
+  moderation.gm:
+    default: op
