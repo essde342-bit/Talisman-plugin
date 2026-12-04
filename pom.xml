@@ -22,6 +22,7 @@
         <module>RTMap</module>
         <module>RustWeapons</module>
         <module>HazmatSuit</module>
+        <module>Moderation</module>
     </modules>
     <repositories>
         <repository>
