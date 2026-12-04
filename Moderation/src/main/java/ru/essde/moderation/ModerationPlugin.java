@@ -3,7 +3,7 @@ package ru.essde.moderation;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.bukkit.BanList;
+import io.papermc.paper.ban.BanListType;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.OfflinePlayer;
@@ -130,9 +130,10 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         }
         String reason = joinTail(args, 2);
         Date expires = duration.permanent ? null : new Date(System.currentTimeMillis() + duration.millis);
-        Bukkit.getBanList(BanList.Type.NAME).addBan(targetName, reason, expires, sender.getName());
+        OfflinePlayer offlineTarget = Bukkit.getOfflinePlayer(targetName);
+        offlineTarget.ban(reason, expires, sender.getName());
 
-        Player online = Bukkit.getPlayerExact(targetName);
+        Player online = Bukkit.getPlayer(offlineTarget.getUniqueId());
         if (online != null) {
             online.kick(message("ban-screen", Map.of("reason", reason, "duration", duration.label)));
         }
@@ -213,7 +214,13 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
 
         String reason = joinTail(args, 2);
         Date expires = duration.permanent ? null : new Date(System.currentTimeMillis() + duration.millis);
-        Bukkit.getBanList(BanList.Type.IP).addBan(ip, reason, expires, sender.getName());
+        try {
+            InetAddress address = InetAddress.getByName(ip);
+            Bukkit.getBanList(BanListType.IP).addBan(address, reason, expires, sender.getName());
+        } catch (UnknownHostException exception) {
+            sender.sendMessage(color("&cНекорректный IP-адрес."));
+            return true;
+        }
 
         for (Player online : new ArrayList<>(Bukkit.getOnlinePlayers())) {
             if (online.getAddress() != null && online.getAddress().getAddress() != null
