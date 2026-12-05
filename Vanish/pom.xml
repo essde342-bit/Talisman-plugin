@@ -21,7 +21,7 @@
         </dependency>
     </dependencies>
     <build>
-        <finalName>Vanish-1.1.0</finalName>
+        <finalName>Vanish-1.2.0</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
