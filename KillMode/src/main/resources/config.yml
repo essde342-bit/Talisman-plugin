@@ -1,0 +1,11 @@
+# Search radius around the administrator, in blocks
+radius: 4.0
+
+# Damage dealt by a successful combo (4.0 = two hearts before armor)
+damage: 4.0
+
+# Maximum time between jump and left-click, in milliseconds
+combo-window-ms: 450
+
+# Minimum time between successful hits from the same administrator
+cooldown-ms: 500
