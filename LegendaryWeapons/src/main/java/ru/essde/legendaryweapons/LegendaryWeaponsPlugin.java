@@ -136,6 +136,7 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         ));
 
         meta.getPersistentDataContainer().set(weaponKey, PersistentDataType.STRING, ETERNUM_ID);
+        meta.setItemModel(new NamespacedKey(this, "eternum"));
         meta.addEnchant(Enchantment.UNBREAKING, 5, true);
         item.setItemMeta(meta);
         return item;
