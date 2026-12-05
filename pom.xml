@@ -23,6 +23,7 @@
         <module>RustWeapons</module>
         <module>HazmatSuit</module>
         <module>Moderation</module>
+        <module>Chat</module>
     </modules>
     <repositories>
         <repository>
