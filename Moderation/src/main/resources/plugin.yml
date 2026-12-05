@@ -9,6 +9,10 @@ commands:
     description: Ban player for a duration
     usage: /ban <игрок> <10m|2h|7d|perm> <причина>
     permission: moderation.ban
+  unban:
+    description: Unban a player
+    usage: /unban <игрок>
+    permission: moderation.unban
   mute:
     description: Mute player for a duration
     usage: /mute <игрок> <10m|2h|7d|perm> <причина>
@@ -38,6 +42,7 @@ permissions:
     children:
       moderation.ban: true
       moderation.mute: true
+      moderation.unban: true
       moderation.kick: true
       moderation.banip: true
       moderation.inv: true
@@ -45,6 +50,8 @@ permissions:
   moderation.ban:
     default: op
   moderation.mute:
+    default: op
+  moderation.unban:
     default: op
   moderation.kick:
     default: op
