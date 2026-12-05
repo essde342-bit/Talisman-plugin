@@ -1,0 +1,17 @@
+name: LegendaryWeapons
+version: 1.0.0
+main: ru.essde.legendaryweapons.LegendaryWeaponsPlugin
+api-version: '1.21'
+author: VoidSMP
+description: Легендарное оружие для VoidSMP
+commands:
+  eternum:
+    description: Выдать легендарный меч Этернум
+    usage: /eternum give <игрок>
+permissions:
+  legendaryweapons.use:
+    description: Позволяет использовать способности легендарного оружия
+    default: true
+  legendaryweapons.admin:
+    description: Позволяет выдавать легендарное оружие
+    default: op
