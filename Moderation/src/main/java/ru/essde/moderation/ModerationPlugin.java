@@ -132,11 +132,13 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         String reason = joinTail(args, 2);
         Date expires = duration.permanent ? null : new Date(System.currentTimeMillis() + duration.millis);
         OfflinePlayer offlineTarget = Bukkit.getOfflinePlayer(targetName);
-        offlineTarget.ban(reason, expires, sender.getName());
+        Component banScreen = createBanScreen(targetName, sender.getName(), duration.label, reason);
+        String storedBanScreen = LegacyComponentSerializer.legacySection().serialize(banScreen);
+        offlineTarget.ban(storedBanScreen, expires, sender.getName());
 
         Player online = Bukkit.getPlayer(offlineTarget.getUniqueId());
         if (online != null) {
-            online.kick(message("ban-screen", Map.of("reason", reason, "duration", duration.label)));
+            online.kick(banScreen);
         }
         sender.sendMessage(color("&aИгрок &f" + targetName + " &aзабанен. Срок: &f" + duration.label + "&a. Причина: &f" + reason));
         return true;
@@ -264,9 +266,11 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
 
         String reason = joinTail(args, 2);
         Date expires = duration.permanent ? null : new Date(System.currentTimeMillis() + duration.millis);
+        Component banScreen = createBanScreen(target, sender.getName(), duration.label, reason);
+        String storedBanScreen = LegacyComponentSerializer.legacySection().serialize(banScreen);
         try {
             InetAddress address = InetAddress.getByName(ip);
-            Bukkit.getBanList(BanListType.IP).addBan(address, reason, expires, sender.getName());
+            Bukkit.getBanList(BanListType.IP).addBan(address, storedBanScreen, expires, sender.getName());
         } catch (UnknownHostException exception) {
             sender.sendMessage(color("&cНекорректный IP-адрес."));
             return true;
@@ -275,7 +279,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         for (Player online : new ArrayList<>(Bukkit.getOnlinePlayers())) {
             if (online.getAddress() != null && online.getAddress().getAddress() != null
                     && online.getAddress().getAddress().getHostAddress().equalsIgnoreCase(ip)) {
-                online.kick(message("ban-screen", Map.of("reason", reason, "duration", duration.label)));
+                online.kick(banScreen);
             }
         }
         sender.sendMessage(color("&aIP &f" + ip + " &aзаблокирован на &f" + duration.label + "&a. Причина: &f" + reason));
@@ -412,6 +416,36 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         if (sender.hasPermission(permission) || sender.hasPermission("moderation.admin")) return true;
         sender.sendMessage(message("no-permission"));
         return false;
+    }
+
+    private Component createBanScreen(String target, String admin, String duration, String reason) {
+        String text = """
+                &8&m--------------------------------
+                &c&l             VOID SMP
+                &4&l          ДОСТУП ЗАКРЫТ
+                &8&m--------------------------------
+
+                &fИгрок: &b&l{target}
+                &fАдминистратор: &e{admin}
+
+                &fПричина блокировки:
+                &c{reason}
+
+                &fСрок блокировки: &6&l{duration}
+
+                &fОбжалование и связь:
+                &b&lTelegram: &f@VoidSMP0
+
+                &8&m--------------------------------
+                &7Если считаете блокировку ошибочной,
+                &7свяжитесь с администрацией.
+                &8&m--------------------------------
+                """;
+        text = text.replace("{target}", target)
+                .replace("{admin}", admin)
+                .replace("{duration}", duration)
+                .replace("{reason}", reason);
+        return color(text);
     }
 
     private Component message(String key) {
