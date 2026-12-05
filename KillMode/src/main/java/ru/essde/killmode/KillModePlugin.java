@@ -14,7 +14,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerAnimationEvent;
-import org.bukkit.event.player.PlayerJumpEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -28,6 +27,7 @@ import java.util.UUID;
 public final class KillModePlugin extends JavaPlugin implements Listener {
     private final Set<UUID> enabled = new HashSet<>();
     private final Set<UUID> jumpModeEnabled = new HashSet<>();
+    private final Set<UUID> airborne = new HashSet<>();
     private final Map<UUID, Long> lastJump = new HashMap<>();
     private final Map<UUID, Long> lastSwing = new HashMap<>();
     private final Map<UUID, Long> lastHit = new HashMap<>();
@@ -43,6 +43,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         enabled.clear();
         jumpModeEnabled.clear();
+        airborne.clear();
         lastJump.clear();
         lastSwing.clear();
         lastHit.clear();
@@ -74,6 +75,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
                 player.sendMessage(ChatColor.GREEN + "KillJump включён. Каждый прыжок наносит критический удар ближайшему игроку в радиусе 4 блоков.");
             } else {
                 jumpModeEnabled.remove(id);
+                airborne.remove(id);
                 player.sendMessage(ChatColor.YELLOW + "KillJump выключен.");
             }
             return true;
@@ -83,6 +85,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
             lastJump.remove(id);
             lastSwing.remove(id);
             lastHit.remove(id);
+            airborne.remove(id);
             player.sendMessage(wasEnabled
                     ? ChatColor.RED + "Все режимы KillMode выключены."
                     : ChatColor.YELLOW + "Режимы KillMode уже выключены.");
@@ -107,16 +110,28 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
-        if (!enabled.contains(id) || event.getTo() == null) return;
+        if (event.getTo() == null) return;
 
         Location from = event.getFrom();
         Location to = event.getTo();
         if (from.getWorld() != to.getWorld()) {
             lastJump.remove(id);
             lastSwing.remove(id);
+            airborne.remove(id);
             return;
         }
 
+        // Track take-off edges. Holding jump repeats naturally after each landing,
+        // while the airborne set prevents multiple hits during the same jump.
+        if (jumpModeEnabled.contains(id)) {
+            if (player.isOnGround()) {
+                airborne.remove(id);
+            } else if (player.getVelocity().getY() > 0.10 && airborne.add(id)) {
+                performCriticalJumpHit(player);
+            }
+        }
+
+        if (!enabled.contains(id)) return;
         if (to.getY() - from.getY() > 0.05 && player.getVelocity().getY() > 0.10) {
             long now = System.currentTimeMillis();
             lastJump.put(id, now);
@@ -125,13 +140,6 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
                 performHit(player, now);
             }
         }
-    }
-
-    @EventHandler
-    public void onJump(PlayerJumpEvent event) {
-        Player attacker = event.getPlayer();
-        if (!jumpModeEnabled.contains(attacker.getUniqueId())) return;
-        performCriticalJumpHit(attacker);
     }
 
     private void performCriticalJumpHit(Player attacker) {
@@ -200,6 +208,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
         UUID id = event.getPlayer().getUniqueId();
         enabled.remove(id);
         jumpModeEnabled.remove(id);
+        airborne.remove(id);
         lastJump.remove(id);
         lastSwing.remove(id);
         lastHit.remove(id);
