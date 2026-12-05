@@ -25,6 +25,7 @@
         <module>Moderation</module>
         <module>Chat</module>
         <module>KillMode</module>
+        <module>BarrelLoot</module>
     </modules>
     <repositories>
         <repository>
