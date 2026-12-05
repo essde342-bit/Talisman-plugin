@@ -1,5 +1,5 @@
 name: Vanish
-version: 1.1.0
+version: 1.2.0
 main: ru.essde.vanish.VanishPlugin
 api-version: '1.21'
 author: VoidSMP
@@ -11,12 +11,12 @@ commands:
     usage: /vanish
     permission: vanish.use
   vboss:
-    description: Показать всем боссбар на заданное время
-    usage: /vboss "текст" <секунды>
+    description: Показать боссбар игроку или всем онлайн-игрокам
+    usage: /vboss <all|ник> "текст" <секунды>
     permission: vanish.broadcast
   vtitle:
-    description: Показать всем надпись в центре экрана на заданное время
-    usage: /vtitle "текст" <секунды>
+    description: Показать надпись игроку или всем онлайн-игрокам
+    usage: /vtitle <all|ник> "текст" <секунды>
     permission: vanish.broadcast
 permissions:
   vanish.use:
@@ -26,5 +26,5 @@ permissions:
     description: Позволяет видеть игроков в vanish и видеть их в табе
     default: op
   vanish.broadcast:
-    description: Позволяет создавать глобальные боссбары и титры
+    description: Позволяет создавать боссбары и титры
     default: op
