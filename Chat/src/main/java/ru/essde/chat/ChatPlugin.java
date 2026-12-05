@@ -39,7 +39,7 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         getLogger().info("Chat enabled. Local radius: " + getConfig().getDouble("chat.local-radius", 150.0) + " blocks.");
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
         event.setCancelled(true);
 
