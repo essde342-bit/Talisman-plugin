@@ -26,6 +26,7 @@
         <module>Chat</module>
         <module>KillMode</module>
         <module>BarrelLoot</module>
+        <module>SetHome</module>
     </modules>
     <repositories>
         <repository>
