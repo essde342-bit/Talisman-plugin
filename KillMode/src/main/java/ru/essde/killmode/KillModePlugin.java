@@ -113,6 +113,9 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
 
     private void performHit(Player attacker, long now) {
         UUID id = attacker.getUniqueId();
+        // Consume this jump/swing pair so one jump cannot trigger repeated hits.
+        lastJump.remove(id);
+        lastSwing.remove(id);
         long cooldown = getConfig().getLong("cooldown-ms", 500L);
         Long previous = lastHit.get(id);
         if (previous != null && now - previous < cooldown) return;
