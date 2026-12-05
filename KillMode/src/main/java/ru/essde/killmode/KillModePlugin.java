@@ -5,8 +5,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.Particle;
-import org.bukkit.Sound;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -28,6 +27,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
     private final Set<UUID> enabled = new HashSet<>();
     private final Set<UUID> jumpModeEnabled = new HashSet<>();
     private final Set<UUID> airborne = new HashSet<>();
+    private final Set<UUID> hitThisJump = new HashSet<>();
     private final Map<UUID, Long> lastJump = new HashMap<>();
     private final Map<UUID, Long> lastSwing = new HashMap<>();
     private final Map<UUID, Long> lastHit = new HashMap<>();
@@ -44,6 +44,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
         enabled.clear();
         jumpModeEnabled.clear();
         airborne.clear();
+        hitThisJump.clear();
         lastJump.clear();
         lastSwing.clear();
         lastHit.clear();
@@ -76,6 +77,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
             } else {
                 jumpModeEnabled.remove(id);
                 airborne.remove(id);
+                hitThisJump.remove(id);
                 player.sendMessage(ChatColor.YELLOW + "KillJump выключен.");
             }
             return true;
@@ -86,6 +88,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
             lastSwing.remove(id);
             lastHit.remove(id);
             airborne.remove(id);
+            hitThisJump.remove(id);
             player.sendMessage(wasEnabled
                     ? ChatColor.RED + "Все режимы KillMode выключены."
                     : ChatColor.YELLOW + "Режимы KillMode уже выключены.");
@@ -121,13 +124,23 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        // Track take-off edges. Holding jump repeats naturally after each landing,
-        // while the airborne set prevents multiple hits during the same jump.
+        // Track each separate jump. A hit is allowed only while descending,
+        // after the vanilla attack cooldown for the currently held item is full.
         if (jumpModeEnabled.contains(id)) {
             if (player.isOnGround()) {
                 airborne.remove(id);
-            } else if (player.getVelocity().getY() > 0.10 && airborne.add(id)) {
-                performCriticalJumpHit(player);
+                hitThisJump.remove(id);
+            } else if (player.getVelocity().getY() > 0.10) {
+                airborne.add(id);
+            } else if (airborne.contains(id) && !hitThisJump.contains(id)
+                    && canPerformCritical(player)) {
+                Player target = findNearestPlayer(player, 4.0);
+                if (target != null) {
+                    player.swingMainHand();
+                    player.attack(target);
+                    hitThisJump.add(id);
+                    player.sendMessage(ChatColor.GRAY + "Критический удар по " + ChatColor.WHITE + target.getName());
+                }
             }
         }
 
@@ -142,8 +155,19 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void performCriticalJumpHit(Player attacker) {
-        double radius = 4.0;
+    private boolean canPerformCritical(Player player) {
+        // Require the full weapon-dependent vanilla attack cooldown.
+        if (player.getAttackCooldown() < 0.999f) return false;
+
+        // Vanilla critical-hit conditions: the player must be falling and
+        // must not be in a state that disables critical attacks.
+        if (player.isOnGround() || player.getVelocity().getY() >= 0.0) return false;
+        if (player.isClimbing() || player.isInWater() || player.isInsideVehicle()
+                || player.isGliding() || player.isSprinting()) return false;
+        return !player.hasPotionEffect(PotionEffectType.BLINDNESS);
+    }
+
+    private Player findNearestPlayer(Player attacker, double radius) {
         Player nearest = null;
         double nearestDistanceSquared = radius * radius;
         Location origin = attacker.getLocation();
@@ -157,20 +181,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
                 nearest = candidate;
             }
         }
-        if (nearest == null) return;
-
-        AttributeInstance attackAttribute = attacker.getAttribute(Attribute.ATTACK_DAMAGE);
-        double baseDamage = attackAttribute == null ? 1.0 : attackAttribute.getValue();
-        double criticalDamage = Math.max(0.5, baseDamage * 1.5);
-
-        // A jump is the trigger: reset vanilla hurt frames so every new jump can register.
-        nearest.setNoDamageTicks(0);
-        nearest.damage(criticalDamage, attacker);
-
-        Location effectLocation = nearest.getLocation().add(0.0, 1.0, 0.0);
-        world.spawnParticle(Particle.CRIT, effectLocation, 12, 0.35, 0.45, 0.35, 0.15);
-        world.playSound(nearest.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.0f, 1.0f);
-        attacker.sendMessage(ChatColor.GRAY + "Критический удар по " + ChatColor.WHITE + nearest.getName());
+        return nearest;
     }
 
     private void performHit(Player attacker, long now) {
@@ -209,6 +220,7 @@ public final class KillModePlugin extends JavaPlugin implements Listener {
         enabled.remove(id);
         jumpModeEnabled.remove(id);
         airborne.remove(id);
+        hitThisJump.remove(id);
         lastJump.remove(id);
         lastSwing.remove(id);
         lastHit.remove(id);
