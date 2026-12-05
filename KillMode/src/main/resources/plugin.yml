@@ -3,14 +3,17 @@ version: 1.0.0
 main: ru.essde.killmode.KillModePlugin
 api-version: '1.21'
 author: essde
-description: Admin-only jump + left-click nearest-player hit mode
+description: Admin-only jump, swing and jump-critical hit modes
 commands:
   killon:
     description: Enable your personal KillMode
     usage: /killON
   killoff:
-    description: Disable your personal KillMode
+    description: Disable all personal KillMode modes
     usage: /killOFF
+  killjump:
+    description: Toggle critical hit on every jump
+    usage: /killjump
 permissions:
   killmode.use:
     description: Allows use of KillMode
