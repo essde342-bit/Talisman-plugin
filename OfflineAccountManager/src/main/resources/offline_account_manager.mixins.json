@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "ru.voidsmp.accounts.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["MinecraftClientAccessor", "TitleScreenMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
