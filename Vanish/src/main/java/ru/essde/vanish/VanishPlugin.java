@@ -4,7 +4,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -26,7 +25,11 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,8 +37,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class VanishPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private final Set<UUID> vanishedPlayers = ConcurrentHashMap.newKeySet();
 
-    private BossBar activeBossBar;
-    private BukkitTask bossBarTask;
+    // A viewer can have one active bossbar announcement. Announcements to other
+    // viewers continue independently if one viewer receives a newer message.
+    private final Map<UUID, BossBarSession> bossBarsByViewer = new HashMap<>();
+    private final Set<BossBarSession> activeBossBarSessions = new HashSet<>();
 
     @Override
     public void onEnable() {
@@ -55,9 +60,10 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
 
     @Override
     public void onDisable() {
-        stopBossBar();
+        for (BossBarSession session : new HashSet<>(activeBossBarSessions)) {
+            session.stop();
+        }
 
-        // Restore visibility cleanly if the plugin is reloaded or disabled.
         for (UUID uuid : new HashSet<>(vanishedPlayers)) {
             Player vanished = Bukkit.getPlayer(uuid);
             if (vanished != null) {
@@ -75,37 +81,39 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase();
 
-        if (commandName.equals("vboss")) {
+        if (commandName.equals("vboss") || commandName.equals("vtitle")) {
             if (!sender.hasPermission("vanish.broadcast")) {
                 sender.sendMessage("§cУ тебя нет прав на создание объявлений.");
                 return true;
             }
-            if (args.length != 2) {
-                sender.sendMessage("§eИспользование: §f/vboss \"текст\" <секунды>");
+
+            if (args.length != 3) {
+                sender.sendMessage("§eИспользование: §f/" + commandName + " <all|ник> \"текст\" <секунды>");
                 return true;
             }
 
-            Double seconds = parseDuration(args[1], sender);
+            List<Player> recipients = resolveRecipients(args[0], sender);
+            if (recipients == null) return true;
+
+            Double seconds = parseDuration(args[2], sender);
             if (seconds == null) return true;
-            startBossBar(args[0], seconds);
-            sender.sendMessage("§aБоссбар показан всем игрокам на " + formatSeconds(seconds) + " сек.");
-            return true;
-        }
 
-        if (commandName.equals("vtitle")) {
-            if (!sender.hasPermission("vanish.broadcast")) {
-                sender.sendMessage("§cУ тебя нет прав на создание объявлений.");
-                return true;
-            }
-            if (args.length != 2) {
-                sender.sendMessage("§eИспользование: §f/vtitle \"текст\" <секунды>");
+            if (recipients.isEmpty()) {
+                sender.sendMessage("§cНет игроков, которым можно показать объявление.");
                 return true;
             }
 
-            Double seconds = parseDuration(args[1], sender);
-            if (seconds == null) return true;
-            showTitle(args[0], seconds);
-            sender.sendMessage("§aНадпись показана всем игрокам на " + formatSeconds(seconds) + " сек.");
+            if (commandName.equals("vboss")) {
+                startBossBar(recipients, args[1], seconds);
+            } else {
+                showTitle(recipients, args[1], seconds);
+            }
+
+            String destination = args[0].equalsIgnoreCase("all")
+                    ? "всем онлайн-игрокам"
+                    : "игроку " + recipients.get(0).getName();
+            sender.sendMessage("§aОбъявление отправлено " + destination + " на "
+                    + formatSeconds(seconds) + " сек.");
             return true;
         }
 
@@ -125,6 +133,22 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
             disableVanish(player);
         }
         return true;
+    }
+
+    private List<Player> resolveRecipients(String target, CommandSender sender) {
+        if (target.equalsIgnoreCase("all")) {
+            return new ArrayList<>(Bukkit.getOnlinePlayers());
+        }
+
+        Player player = Bukkit.getPlayerExact(target);
+        if (player == null) {
+            sender.sendMessage("§cИгрок §f" + target + " §cне найден или не находится онлайн.");
+            return null;
+        }
+
+        List<Player> single = new ArrayList<>();
+        single.add(player);
+        return single;
     }
 
     private Double parseDuration(String raw, CommandSender sender) {
@@ -152,48 +176,97 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
         return ChatColor.translateAlternateColorCodes('&', text);
     }
 
-    private void startBossBar(String rawText, double seconds) {
-        stopBossBar();
+    private void startBossBar(List<Player> recipients, String rawText, double seconds) {
+        BossBarSession session = new BossBarSession(colorize(rawText), recipients);
 
-        String title = colorize(rawText);
-        activeBossBar = Bukkit.createBossBar(title, BarColor.BLUE, BarStyle.SOLID);
-        activeBossBar.setProgress(1.0);
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            activeBossBar.addPlayer(online);
-        }
-
-        long totalTicks = Math.max(2L, (long) Math.ceil(seconds * 20.0));
-        final long[] elapsedTicks = {0L};
-
-        bossBarTask = Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (activeBossBar == null) return;
-
-            elapsedTicks[0]++;
-            double progress = Math.max(0.0, 1.0 - (double) elapsedTicks[0] / totalTicks);
-            activeBossBar.setProgress(progress);
-
-            if (elapsedTicks[0] >= totalTicks) {
-                stopBossBar();
+        for (Player recipient : recipients) {
+            BossBarSession previous = bossBarsByViewer.get(recipient.getUniqueId());
+            if (previous != null) {
+                previous.removeViewer(recipient);
             }
-        }, 1L, 1L);
-    }
 
-    private void stopBossBar() {
-        if (bossBarTask != null) {
-            bossBarTask.cancel();
-            bossBarTask = null;
+            session.addViewer(recipient);
         }
-        if (activeBossBar != null) {
-            activeBossBar.removeAll();
-            activeBossBar = null;
+
+        if (session.hasViewers()) {
+            activeBossBarSessions.add(session);
+            session.start(seconds);
         }
     }
 
-    private void showTitle(String rawText, double seconds) {
+    private void showTitle(List<Player> recipients, String rawText, double seconds) {
         String title = colorize(rawText);
         int stayTicks = Math.max(2, (int) Math.ceil(seconds * 20.0));
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            online.sendTitle(title, "", 0, stayTicks, 5);
+
+        for (Player recipient : recipients) {
+            recipient.sendTitle(title, "", 0, stayTicks, 5);
+        }
+    }
+
+    private final class BossBarSession {
+        private final BossBar bossBar;
+        private final Set<UUID> viewers = new HashSet<>();
+        private BukkitTask task;
+
+        private BossBarSession(String title, List<Player> initialRecipients) {
+            this.bossBar = Bukkit.createBossBar(title, BarColor.BLUE, BarStyle.SOLID);
+            this.bossBar.setProgress(1.0);
+        }
+
+        private void addViewer(Player player) {
+            viewers.add(player.getUniqueId());
+            bossBarsByViewer.put(player.getUniqueId(), this);
+            bossBar.addPlayer(player);
+        }
+
+        private void removeViewer(Player player) {
+            UUID uuid = player.getUniqueId();
+            if (!viewers.remove(uuid)) return;
+
+            bossBarsByViewer.remove(uuid, this);
+            bossBar.removePlayer(player);
+
+            if (viewers.isEmpty()) {
+                stop();
+            }
+        }
+
+        private boolean hasViewers() {
+            return !viewers.isEmpty();
+        }
+
+        private void start(double seconds) {
+            long totalTicks = Math.max(2L, (long) Math.ceil(seconds * 20.0));
+            final long[] elapsedTicks = {0L};
+
+            task = Bukkit.getScheduler().runTaskTimer(VanishPlugin.this, () -> {
+                if (viewers.isEmpty()) {
+                    stop();
+                    return;
+                }
+
+                elapsedTicks[0]++;
+                double progress = Math.max(0.0, 1.0 - (double) elapsedTicks[0] / totalTicks);
+                bossBar.setProgress(progress);
+
+                if (elapsedTicks[0] >= totalTicks) {
+                    stop();
+                }
+            }, 1L, 1L);
+        }
+
+        private void stop() {
+            if (task != null) {
+                task.cancel();
+                task = null;
+            }
+
+            for (UUID uuid : new HashSet<>(viewers)) {
+                bossBarsByViewer.remove(uuid, this);
+            }
+            viewers.clear();
+            bossBar.removeAll();
+            activeBossBarSessions.remove(this);
         }
     }
 
@@ -201,7 +274,6 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
         UUID uuid = player.getUniqueId();
         vanishedPlayers.add(uuid);
 
-        // Hide the entity and its equipment from ordinary players.
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             if (viewer.equals(player)) {
                 continue;
@@ -243,9 +315,6 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
 
     private void hideVanishedPlayerFrom(Player viewer, Player vanished) {
         viewer.hidePlayer(this, vanished);
-
-        // Also send fake empty hand equipment packets to this viewer.
-        // This does not alter the vanished player's real inventory.
         viewer.sendEquipmentChange(vanished, EquipmentSlot.HAND, null);
         viewer.sendEquipmentChange(vanished, EquipmentSlot.OFF_HAND, null);
     }
@@ -276,10 +345,6 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
                 hideVanishedPlayerFrom(joining, vanished);
             }
         }
-
-        if (activeBossBar != null) {
-            activeBossBar.addPlayer(joining);
-        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -306,6 +371,12 @@ public final class VanishPlugin extends JavaPlugin implements Listener, CommandE
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
+
+        BossBarSession session = bossBarsByViewer.get(uuid);
+        if (session != null) {
+            session.removeViewer(event.getPlayer());
+        }
+
         if (vanishedPlayers.remove(uuid)) {
             event.quitMessage(null);
         }
