@@ -263,7 +263,17 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
             return false;
         }
 
-        return block.isPassable() || TERRAIN_BLOCKS.contains(type);
+        return block.isPassable()
+                || (type.isSolid()
+                && type != Material.BEDROCK
+                && type != Material.BARRIER
+                && type != Material.END_PORTAL
+                && type != Material.END_GATEWAY
+                && type != Material.COMMAND_BLOCK
+                && type != Material.CHAIN_COMMAND_BLOCK
+                && type != Material.REPEATING_COMMAND_BLOCK
+                && type != Material.STRUCTURE_BLOCK
+                && type != Material.JIGSAW);
     }
 
     private record BlockPosition(UUID worldId, int x, int y, int z) {
@@ -283,16 +293,21 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         private void start() {
             // First 3x3 platform appears immediately, then every 30 ticks (1.5 seconds).
             spawnPlatformUnderPlayer();
+            long intervalTicks = Math.max(1L,
+                    getConfig().getLong("eternum.ability.interval-ticks", ABILITY_INTERVAL_TICKS));
+            long durationTicks = Math.max(1L,
+                    getConfig().getLong("eternum.ability.duration-ticks", ABILITY_DURATION_TICKS));
+
             pulseTask = Bukkit.getScheduler().runTaskTimer(
                     LegendaryWeaponsPlugin.this,
                     this::spawnPlatformUnderPlayer,
-                    ABILITY_INTERVAL_TICKS,
-                    ABILITY_INTERVAL_TICKS
+                    intervalTicks,
+                    intervalTicks
             );
             finishTask = Bukkit.getScheduler().runTaskLater(
                     LegendaryWeaponsPlugin.this,
                     this::finish,
-                    ABILITY_DURATION_TICKS
+                    durationTicks
             );
         }
 
@@ -343,10 +358,13 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
             for (Map.Entry<BlockPosition, BlockData> entry : originalBlocks.entrySet()) {
                 BlockPosition position = entry.getKey();
                 World world = Bukkit.getWorld(position.worldId());
-                if (world == null || !world.isChunkLoaded(position.x() >> 4, position.z() >> 4)) {
+                if (world == null) {
                     continue;
                 }
 
+                // Re-load the original chunk if it unloaded while the player moved away,
+                // so no temporary quartz is left behind after the ability ends.
+                world.getChunkAt(position.x() >> 4, position.z() >> 4);
                 Block block = world.getBlockAt(position.x(), position.y(), position.z());
                 // Restore only blocks that still contain our temporary quartz.
                 // This avoids overwriting a block another plugin/player changed meanwhile.
