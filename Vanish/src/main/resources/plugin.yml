@@ -1,19 +1,30 @@
 name: Vanish
-version: 1.0.0
+version: 1.1.0
 main: ru.essde.vanish.VanishPlugin
 api-version: '1.21'
 author: VoidSMP
-description: Режим скрытности для администрации
+description: Режим скрытности и объявления для администрации
 commands:
   vanish:
     description: Включить или выключить режим скрытности
     aliases: [v]
     usage: /vanish
     permission: vanish.use
+  vboss:
+    description: Показать всем боссбар на заданное время
+    usage: /vboss "текст" <секунды>
+    permission: vanish.broadcast
+  vtitle:
+    description: Показать всем надпись в центре экрана на заданное время
+    usage: /vtitle "текст" <секунды>
+    permission: vanish.broadcast
 permissions:
   vanish.use:
     description: Позволяет включать и выключать vanish
     default: op
   vanish.see:
     description: Позволяет видеть игроков в vanish и видеть их в табе
+    default: op
+  vanish.broadcast:
+    description: Позволяет создавать глобальные боссбары и титры
     default: op
