@@ -56,7 +56,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         loadKnownIps();
         Bukkit.getPluginManager().registerEvents(this, this);
 
-        for (String commandName : List.of("ban", "mute", "kick", "banip", "inv", "gm")) {
+        for (String commandName : List.of("ban", "unban", "mute", "kick", "banip", "inv", "gm")) {
             if (getCommand(commandName) != null) {
                 getCommand(commandName).setExecutor(this);
                 getCommand(commandName).setTabCompleter(this);
@@ -107,6 +107,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         return switch (command.getName().toLowerCase(Locale.ROOT)) {
             case "ban" -> handleBan(sender, args);
+            case "unban" -> handleUnban(sender, args);
             case "mute" -> handleMute(sender, args);
             case "kick" -> handleKick(sender, args);
             case "banip" -> handleBanIp(sender, args);
@@ -138,6 +139,28 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
             online.kick(message("ban-screen", Map.of("reason", reason, "duration", duration.label)));
         }
         sender.sendMessage(color("&aИгрок &f" + targetName + " &aзабанен. Срок: &f" + duration.label + "&a. Причина: &f" + reason));
+        return true;
+    }
+
+    private boolean handleUnban(CommandSender sender, String[] args) {
+        if (!hasPermission(sender, "moderation.unban")) return true;
+        if (args.length != 1) {
+            sender.sendMessage(color("&cИспользование: /unban <игрок>"));
+            return true;
+        }
+
+        String targetName = clean(args[0]);
+        OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+        var profile = target.getPlayerProfile();
+        var profileBans = Bukkit.getBanList(BanListType.PROFILE);
+
+        if (!profileBans.isBanned(profile)) {
+            sender.sendMessage(color("&eИгрок &f" + targetName + " &eне находится в бане."));
+            return true;
+        }
+
+        profileBans.pardon(profile);
+        sender.sendMessage(color("&aБан игрока &f" + targetName + " &aснят."));
         return true;
     }
 
@@ -442,7 +465,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         if (name.equals("gm") && args.length == 1) {
             return partial(List.of("0", "1", "2", "3"), args[0]);
         }
-        if (List.of("ban", "mute", "kick", "banip", "inv").contains(name) && args.length == 1) {
+        if (List.of("ban", "unban", "mute", "kick", "banip", "inv").contains(name) && args.length == 1) {
             return partial(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[0]);
         }
         if (List.of("ban", "mute", "banip").contains(name) && args.length == 2) {
