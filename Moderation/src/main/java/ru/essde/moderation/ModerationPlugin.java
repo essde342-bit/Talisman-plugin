@@ -145,22 +145,49 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
     private boolean handleUnban(CommandSender sender, String[] args) {
         if (!hasPermission(sender, "moderation.unban")) return true;
         if (args.length != 1) {
-            sender.sendMessage(color("&cИспользование: /unban <игрок>"));
+            sender.sendMessage(color("&cИспользование: /unban <игрок|IP>"));
             return true;
         }
 
         String targetName = clean(args[0]);
-        OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
-        var profile = target.getPlayerProfile();
-        var profileBans = Bukkit.getBanList(BanListType.PROFILE);
+        boolean profileUnbanned = false;
+        boolean ipUnbanned = false;
 
-        if (!profileBans.isBanned(profile)) {
-            sender.sendMessage(color("&eИгрок &f" + targetName + " &eне находится в бане."));
+        // /ban stores a profile ban, while /banip stores an InetAddress ban.
+        // Check both so /unban <player> also clears the player's remembered IP ban.
+        if (!targetName.contains(".") && !targetName.contains(":")) {
+            OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+            var profile = target.getPlayerProfile();
+            var profileBans = Bukkit.getBanList(BanListType.PROFILE);
+            if (profileBans.isBanned(profile)) {
+                profileBans.pardon(profile);
+                profileUnbanned = true;
+            }
+        }
+
+        String ip = resolveIp(targetName);
+        if (ip != null && isIpAddress(ip)) {
+            try {
+                InetAddress address = InetAddress.getByName(ip);
+                var ipBans = Bukkit.getBanList(BanListType.IP);
+                if (ipBans.isBanned(address)) {
+                    ipBans.pardon(address);
+                    ipUnbanned = true;
+                }
+            } catch (UnknownHostException exception) {
+                getLogger().warning("Could not parse IP while unbanning '" + targetName + "': " + exception.getMessage());
+            }
+        }
+
+        if (!profileUnbanned && !ipUnbanned) {
+            sender.sendMessage(color("&eДля &f" + targetName + " &eне найдено активных банов."));
             return true;
         }
 
-        profileBans.pardon(profile);
-        sender.sendMessage(color("&aБан игрока &f" + targetName + " &aснят."));
+        List<String> removed = new ArrayList<>();
+        if (profileUnbanned) removed.add("обычный бан");
+        if (ipUnbanned) removed.add("IP-бан");
+        sender.sendMessage(color("&aБлокировки для &f" + targetName + " &aсняты: &f" + String.join(", ", removed) + "&a."));
         return true;
     }
 
