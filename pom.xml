@@ -24,6 +24,7 @@
         <module>HazmatSuit</module>
         <module>Moderation</module>
         <module>Chat</module>
+        <module>KillMode</module>
     </modules>
     <repositories>
         <repository>
