@@ -1,0 +1,16 @@
+name: Chat
+version: 1.0.0
+main: ru.essde.chat.ChatPlugin
+api-version: '1.21.4'
+author: essde
+description: Minimal local, global and staff chat for VoidSMP
+softdepend: [LuckPerms]
+commands:
+  adc:
+    description: Send a message to staff chat
+    usage: /adc <сообщение>
+    permission: chat.adc
+permissions:
+  chat.adc:
+    description: Can send and receive staff chat messages
+    default: op
