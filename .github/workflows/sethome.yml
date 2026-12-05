@@ -1,0 +1,35 @@
+name: Build SetHome
+
+on:
+  push:
+    branches: ["sethome-plugin"]
+    paths:
+      - "SetHome/**"
+      - "pom.xml"
+      - ".github/workflows/sethome.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build SetHome
+        run: mvn --batch-mode --no-transfer-progress -pl SetHome -am package
+      - name: Upload SetHome JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: SetHome-1.0.0-Paper-1.21.4
+          path: SetHome/target/SetHome-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 30
