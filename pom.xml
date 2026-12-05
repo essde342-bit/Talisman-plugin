@@ -28,6 +28,7 @@
         <module>BarrelLoot</module>
         <module>SetHome</module>
         <module>LegendaryWeapons</module>
+        <module>Vanish</module>
     </modules>
     <repositories>
         <repository>
