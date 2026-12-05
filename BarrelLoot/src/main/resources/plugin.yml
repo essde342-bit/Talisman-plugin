@@ -1,0 +1,15 @@
+name: BarrelLoot
+version: 1.0.0
+main: ru.essde.barrelloot.BarrelLootPlugin
+api-version: '1.21'
+author: VoidSMP
+description: Per-barrel loot editor with automatic timed refill
+commands:
+  barrelloot:
+    description: Configure the barrel you are looking at
+    usage: /barrelloot [chance <1-100>|time <seconds>|remove]
+    permission: barrelloot.admin
+permissions:
+  barrelloot.admin:
+    description: Allows configuring loot barrels
+    default: op
