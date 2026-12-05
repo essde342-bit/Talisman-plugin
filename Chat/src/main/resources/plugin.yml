@@ -10,7 +10,14 @@ commands:
     description: Send a message to staff chat
     usage: /adc <сообщение>
     permission: chat.adc
+  bc:
+    description: Broadcast an announcement to all players
+    usage: /bc <сообщение>
+    permission: chat.broadcast
 permissions:
   chat.adc:
     description: Can send and receive staff chat messages
+    default: op
+  chat.broadcast:
+    description: Can send server-wide announcements with /bc
     default: op
