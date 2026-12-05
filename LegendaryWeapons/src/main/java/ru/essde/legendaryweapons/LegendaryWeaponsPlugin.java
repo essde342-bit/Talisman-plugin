@@ -4,12 +4,13 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -21,12 +22,14 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -37,6 +40,9 @@ import java.util.UUID;
 
 public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private static final String ETERNUM_ID = "eternum";
+    private static final long ABILITY_DURATION_TICKS = 200L;
+    private static final long ABILITY_INTERVAL_TICKS = 30L;
+
     private static final Set<Material> TERRAIN_BLOCKS = Set.of(
             Material.GRASS_BLOCK,
             Material.DIRT,
@@ -71,12 +77,15 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
     );
 
     private final Map<UUID, Long> abilityCooldowns = new HashMap<>();
+    private final Map<UUID, ActiveAbility> activeAbilities = new HashMap<>();
     private NamespacedKey weaponKey;
+    private NamespacedKey itemModelKey;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         weaponKey = new NamespacedKey(this, "legendary_weapon");
+        itemModelKey = new NamespacedKey("legendaryweapons", "eternum");
 
         if (getCommand("eternum") != null) {
             getCommand("eternum").setExecutor(this);
@@ -84,6 +93,14 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
 
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("LegendaryWeapons enabled.");
+    }
+
+    @Override
+    public void onDisable() {
+        for (ActiveAbility ability : new HashSet<>(activeAbilities.values())) {
+            ability.finish();
+        }
+        activeAbilities.clear();
     }
 
     @Override
@@ -131,13 +148,13 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
                 Component.text("Критический урон: 14", NamedTextColor.WHITE),
                 Component.text("Прочность V", NamedTextColor.GREEN),
                 Component.empty(),
-                Component.text("ПКМ: создать площадку 3×3", NamedTextColor.AQUA),
-                Component.text("из гладкого кварца", NamedTextColor.AQUA)
+                Component.text("ПКМ: платформа 3×3 под игроком", NamedTextColor.AQUA),
+                Component.text("Появляется каждые 1,5 сек. · 10 сек.", NamedTextColor.AQUA),
+                Component.text("Исчезает после окончания способности", NamedTextColor.GRAY)
         ));
 
-        meta.setItemModel(new NamespacedKey("legendaryweapons", "eternum"));
+        meta.setItemModel(itemModelKey);
         meta.getPersistentDataContainer().set(weaponKey, PersistentDataType.STRING, ETERNUM_ID);
-        meta.setItemModel(new NamespacedKey(this, "eternum"));
         meta.addEnchant(Enchantment.UNBREAKING, 5, true);
         item.setItemMeta(meta);
         return item;
@@ -200,62 +217,35 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
             return;
         }
 
+        UUID playerId = player.getUniqueId();
+        if (activeAbilities.containsKey(playerId)) {
+            player.sendMessage("§eСпособность Этернума уже активна.");
+            return;
+        }
+
         long now = System.currentTimeMillis();
-        long readyAt = abilityCooldowns.getOrDefault(player.getUniqueId(), 0L);
+        long readyAt = abilityCooldowns.getOrDefault(playerId, 0L);
         if (readyAt > now) {
             long secondsLeft = Math.max(1L, (readyAt - now + 999L) / 1000L);
             player.sendMessage("§eЭтернум восстановится через " + secondsLeft + " сек.");
             return;
         }
 
-        int placed = createQuartzPlatform(player);
-        if (placed != 9) {
-            player.sendMessage("§cНе удалось создать площадку: место занято или недоступно.");
-            return;
-        }
+        int cooldownSeconds = Math.max(0, getConfig().getInt("eternum.ability.cooldown-seconds", 120));
+        abilityCooldowns.put(playerId, now + cooldownSeconds * 1000L);
 
-        int cooldownSeconds = Math.max(0, getConfig().getInt("eternum.ability.cooldown-seconds", 10));
-        if (cooldownSeconds > 0) {
-            abilityCooldowns.put(player.getUniqueId(), now + cooldownSeconds * 1000L);
-        }
-
-        player.sendMessage("§bЭтернум создал площадку из гладкого кварца.");
+        ActiveAbility ability = new ActiveAbility(player);
+        activeAbilities.put(playerId, ability);
+        ability.start();
+        player.sendMessage("§bЭтернум активирован на 10 секунд.");
     }
 
-    private int createQuartzPlatform(Player player) {
-        Location playerLocation = player.getLocation();
-        World world = player.getWorld();
-
-        org.bukkit.util.Vector direction = playerLocation.getDirection().setY(0);
-        if (direction.lengthSquared() < 0.0001) {
-            direction = new org.bukkit.util.Vector(0, 0, 1);
-        } else {
-            direction.normalize();
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        ActiveAbility ability = activeAbilities.get(event.getPlayer().getUniqueId());
+        if (ability != null) {
+            ability.finish();
         }
-
-        int distance = Math.max(1, getConfig().getInt("eternum.ability.forward-distance", 3));
-        int centerX = (int) Math.floor(playerLocation.getX() + direction.getX() * distance);
-        int centerZ = (int) Math.floor(playerLocation.getZ() + direction.getZ() * distance);
-        int platformY = playerLocation.getBlockY() - 1;
-
-        Set<Block> blocks = new HashSet<>();
-        for (int x = -1; x <= 1; x++) {
-            for (int z = -1; z <= 1; z++) {
-                Block block = world.getBlockAt(centerX + x, platformY, centerZ + z);
-                if (!world.isChunkLoaded(block.getChunk())) {
-                    return 0;
-                }
-                if (!canReplace(block)) {
-                    return 0;
-                }
-                blocks.add(block);
-            }
-        }
-
-        for (Block block : blocks) {
-            block.setType(Material.SMOOTH_QUARTZ, false);
-        }
-        return blocks.size();
     }
 
     private boolean canReplace(Block block) {
@@ -268,10 +258,105 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
             return false;
         }
 
-        if (block.getState() instanceof TileState || block.getState() instanceof InventoryHolder) {
+        BlockState state = block.getState();
+        if (state instanceof TileState || state instanceof InventoryHolder) {
             return false;
         }
 
         return block.isPassable() || TERRAIN_BLOCKS.contains(type);
+    }
+
+    private record BlockPosition(UUID worldId, int x, int y, int z) {
+    }
+
+    private final class ActiveAbility {
+        private final Player player;
+        private final Map<BlockPosition, BlockData> originalBlocks = new HashMap<>();
+        private BukkitTask pulseTask;
+        private BukkitTask finishTask;
+        private boolean finished;
+
+        private ActiveAbility(Player player) {
+            this.player = player;
+        }
+
+        private void start() {
+            // First 3x3 platform appears immediately, then every 30 ticks (1.5 seconds).
+            spawnPlatformUnderPlayer();
+            pulseTask = Bukkit.getScheduler().runTaskTimer(
+                    LegendaryWeaponsPlugin.this,
+                    this::spawnPlatformUnderPlayer,
+                    ABILITY_INTERVAL_TICKS,
+                    ABILITY_INTERVAL_TICKS
+            );
+            finishTask = Bukkit.getScheduler().runTaskLater(
+                    LegendaryWeaponsPlugin.this,
+                    this::finish,
+                    ABILITY_DURATION_TICKS
+            );
+        }
+
+        private void spawnPlatformUnderPlayer() {
+            if (finished || !player.isOnline()) {
+                finish();
+                return;
+            }
+
+            World world = player.getWorld();
+            int centerX = player.getLocation().getBlockX();
+            int centerY = player.getLocation().getBlockY() - 1;
+            int centerZ = player.getLocation().getBlockZ();
+
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    int blockX = centerX + x;
+                    int blockZ = centerZ + z;
+                    if (!world.isChunkLoaded(blockX >> 4, blockZ >> 4)) {
+                        continue;
+                    }
+
+                    Block block = world.getBlockAt(blockX, centerY, blockZ);
+                    BlockPosition position = new BlockPosition(world.getUID(), blockX, centerY, blockZ);
+                    if (originalBlocks.containsKey(position) || !canReplace(block)) {
+                        continue;
+                    }
+
+                    originalBlocks.put(position, block.getBlockData().clone());
+                    block.setType(Material.SMOOTH_QUARTZ, false);
+                }
+            }
+        }
+
+        private void finish() {
+            if (finished) {
+                return;
+            }
+            finished = true;
+
+            if (pulseTask != null) {
+                pulseTask.cancel();
+            }
+            if (finishTask != null) {
+                finishTask.cancel();
+            }
+
+            for (Map.Entry<BlockPosition, BlockData> entry : originalBlocks.entrySet()) {
+                BlockPosition position = entry.getKey();
+                World world = Bukkit.getWorld(position.worldId());
+                if (world == null || !world.isChunkLoaded(position.x() >> 4, position.z() >> 4)) {
+                    continue;
+                }
+
+                Block block = world.getBlockAt(position.x(), position.y(), position.z());
+                // Restore only blocks that still contain our temporary quartz.
+                // This avoids overwriting a block another plugin/player changed meanwhile.
+                if (block.getType() == Material.SMOOTH_QUARTZ) {
+                    block.setBlockData(entry.getValue(), false);
+                }
+            }
+
+            originalBlocks.clear();
+            activeAbilities.remove(player.getUniqueId(), this);
+        }
     }
 }
