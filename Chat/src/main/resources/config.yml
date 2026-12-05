@@ -1,0 +1,5 @@
+chat:
+  local-radius: 150.0
+  # LuckPerms users with this permission can send and receive /adc messages.
+  # Operators always receive staff chat as well.
+  admin-permission: "chat.adc"
