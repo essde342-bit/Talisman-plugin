@@ -135,6 +135,7 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
                 Component.text("из гладкого кварца", NamedTextColor.AQUA)
         ));
 
+        meta.setItemModel(new NamespacedKey("legendaryweapons", "eternum"));
         meta.getPersistentDataContainer().set(weaponKey, PersistentDataType.STRING, ETERNUM_ID);
         meta.setItemModel(new NamespacedKey(this, "eternum"));
         meta.addEnchant(Enchantment.UNBREAKING, 5, true);
