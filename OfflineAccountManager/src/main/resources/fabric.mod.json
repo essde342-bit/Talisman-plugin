@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "offline_account_manager",
+  "version": "${version}",
+  "name": "Offline Account Manager",
+  "description": "Manage local offline profiles from the Minecraft title screen.",
+  "environment": "client",
+  "entrypoints": { "client": ["ru.voidsmp.accounts.OfflineAccountManager"] },
+  "mixins": ["offline_account_manager.mixins.json"],
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.4", "java": ">=21", "fabric-api": "*" }
+}
