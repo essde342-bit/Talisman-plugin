@@ -22,6 +22,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -147,6 +148,21 @@ public final class CombatSystemPlugin extends JavaPlugin implements Listener, Ta
             selection.pos2 = block.getLocation();
             player.sendMessage("§eВторая точка: §f" + block.getX() + ", " + block.getY() + ", " + block.getZ());
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void blockCommandsDuringCombat(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        CombatState state = combatants.get(player.getUniqueId());
+        if (state == null) return;
+
+        if (System.currentTimeMillis() >= state.expiresAtMillis) {
+            removeCombatTag(player);
+            return;
+        }
+
+        event.setCancelled(true);
+        player.sendMessage(RED + "Нельзя использовать команды во время боя. Подожди окончания PvP-таймера.");
     }
 
     @EventHandler
