@@ -36,6 +36,11 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         } else {
             getLogger().severe("Command /adc is missing from plugin.yml");
         }
+        if (getCommand("bc") != null) {
+            getCommand("bc").setExecutor(this);
+        } else {
+            getLogger().severe("Command /bc is missing from plugin.yml");
+        }
         getLogger().info("Chat enabled. Local radius: " + getConfig().getDouble("chat.local-radius", 150.0) + " blocks.");
     }
 
@@ -98,6 +103,31 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("bc")) {
+            if (sender instanceof Player player && !canBroadcast(player)) {
+                player.sendMessage(Component.text("Нет доступа к объявлениям.", NamedTextColor.RED));
+                return true;
+            }
+            if (args.length == 0) {
+                sender.sendMessage(Component.text("Использование: /bc <сообщение>", NamedTextColor.GRAY));
+                return true;
+            }
+
+            String announcement = String.join(" ", args).strip();
+            if (announcement.isEmpty()) {
+                sender.sendMessage(Component.text("Объявление не может быть пустым.", NamedTextColor.RED));
+                return true;
+            }
+
+            Component formatted = Component.text("[Объявление] ", NamedTextColor.GOLD)
+                    .append(Component.text(announcement, NamedTextColor.WHITE));
+            for (Player recipient : new ArrayList<>(Bukkit.getOnlinePlayers())) {
+                recipient.sendMessage(formatted);
+            }
+            sender.sendMessage(Component.text("Объявление отправлено.", NamedTextColor.GREEN));
+            return true;
+        }
+
         if (args.length == 0) {
             sender.sendMessage(Component.text("Использование: /adc <сообщение>", NamedTextColor.GRAY));
             return true;
@@ -136,5 +166,9 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
 
     private boolean canReceiveAdminChat(Player player) {
         return player.isOp() || player.hasPermission(adminPermission);
+    }
+
+    private boolean canBroadcast(Player player) {
+        return player.isOp() || player.hasPermission("chat.broadcast");
     }
 }
