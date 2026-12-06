@@ -92,6 +92,13 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+
+        PoseidonWeapon poseidonWeapon = new PoseidonWeapon(this);
+        getServer().getPluginManager().registerEvents(poseidonWeapon, this);
+        if (getCommand("poseidon") != null) {
+            getCommand("poseidon").setExecutor(poseidonWeapon);
+        }
+
         getLogger().info("LegendaryWeapons enabled.");
     }
 
