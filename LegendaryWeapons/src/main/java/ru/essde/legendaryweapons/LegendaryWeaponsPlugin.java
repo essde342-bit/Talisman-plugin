@@ -92,6 +92,35 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+
+        PoseidonWeapon poseidonWeapon = new PoseidonWeapon(this);
+        getServer().getPluginManager().registerEvents(poseidonWeapon, this);
+        if (getCommand("poseidon") != null) {
+            getCommand("poseidon").setExecutor((sender, command, label, args) -> {
+                if (args.length != 2 || !args[0].equalsIgnoreCase("give")) {
+                    sender.sendMessage("§eИспользование: §f/poseidon give <игрок>");
+                    return true;
+                }
+                if (!sender.hasPermission("legendaryweapons.admin")) {
+                    sender.sendMessage("§cУ тебя нет прав на выдачу легендарного оружия.");
+                    return true;
+                }
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if (target == null) {
+                    sender.sendMessage("§cИгрок не найден или не находится онлайн.");
+                    return true;
+                }
+                ItemStack weapon = poseidonWeapon.createPoseidon();
+                Map<Integer, ItemStack> overflow = target.getInventory().addItem(weapon);
+                for (ItemStack item : overflow.values()) {
+                    target.getWorld().dropItemNaturally(target.getLocation(), item);
+                }
+                sender.sendMessage("§bТрезубец Посейдона выдан игроку §f" + target.getName() + "§b.");
+                target.sendMessage("§bТы получил легендарное оружие §lТрезубец Посейдона§b.");
+                return true;
+            });
+        }
+
         getLogger().info("LegendaryWeapons enabled.");
     }
 
