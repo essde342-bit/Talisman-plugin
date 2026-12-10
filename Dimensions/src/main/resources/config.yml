@@ -1,0 +1,29 @@
+# Часовой пояс для расписания. Примеры: Europe/Berlin, Europe/Kyiv, UTC
+settings:
+  timezone: "Europe/Berlin"
+  broadcast-changes: true
+
+# Названия миров должны совпадать с папками/именами миров сервера.
+# open: состояние по умолчанию в ручном режиме.
+# schedule.enabled: true — включить ежедневное расписание вместо ручного режима.
+# Если время начала позже времени окончания, интервал проходит через полночь.
+dimensions:
+  nether:
+    world: "world_nether"
+    open: false
+    schedule:
+      enabled: false
+      open-from: "18:00"
+      open-until: "22:00"
+  end:
+    world: "world_the_end"
+    open: false
+    schedule:
+      enabled: false
+      open-from: "18:00"
+      open-until: "22:00"
+
+messages:
+  dimension-closed: "&c{dimension} сейчас закрыт."
+  dimension-opened: "&a{dimension} снова открыт."
+  status-title: "&6&lСтатус измерений:"
