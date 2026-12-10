@@ -31,6 +31,7 @@
         <module>Vanish</module>
         <module>CustomChars</module>
         <module>Hub</module>
+        <module>Dimensions</module>
     </modules>
     <repositories>
         <repository>
