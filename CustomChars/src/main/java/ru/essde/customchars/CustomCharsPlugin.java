@@ -125,6 +125,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         sender.sendMessage("§f/customchars combine §7— открыть объединение книг");
         sender.sendMessage("§f/customchars give <игрок> bulldozer §7— Бульдозер 3x3");
         sender.sendMessage("§f/customchars give <игрок> bulldozer2 §7— Бульдозер II 6x6");
+        sender.sendMessage("§f/customchars give <игрок> sharpness <1-7>");
         sender.sendMessage("§f/customchars give <игрок> unbreaking <1-5>");
         sender.sendMessage("§f/customchars give <игрок> protection <1-5>");
     }
@@ -133,6 +134,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         return switch (input.toLowerCase()) {
             case "bulldozer", "бульдозер" -> "bulldozer";
             case "bulldozer2", "bulldozer_2", "бульдозер2" -> "bulldozer2";
+            case "sharpness", "острота" -> "sharpness";
             case "unbreaking", "durability", "прочность" -> "unbreaking";
             case "protection", "защита" -> "protection";
             default -> null;
@@ -142,6 +144,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
     private int defaultLevel(String type) {
         if (type == null) return 1;
         return switch (type) {
+            case "sharpness" -> 7;
             case "unbreaking", "protection" -> 5;
             case "bulldozer2" -> 2;
             default -> 1;
@@ -152,6 +155,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         return switch (type) {
             case "bulldozer" -> level == 1;
             case "bulldozer2" -> level == 2;
+            case "sharpness" -> level >= 1 && level <= 7;
             case "unbreaking", "protection" -> level >= 1 && level <= 5;
             default -> false;
         };
@@ -161,6 +165,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         return switch (type) {
             case "bulldozer" -> "§6Бульдозер";
             case "bulldozer2" -> "§6Бульдозер II";
+            case "sharpness" -> "§cОстрота " + roman(level);
             case "unbreaking" -> "§bПрочность " + roman(level);
             case "protection" -> "§aЗащита " + roman(level);
             default -> "§fКастомные чары";
@@ -306,7 +311,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         if (a == null || b == null || !a.type().equals(b.type())) return null;
         if (a.type().equals("bulldozer") || a.type().equals("bulldozer2")) return null;
 
-        int max = 5;
+        int max = a.type().equals("sharpness") ? 7 : 5;
         int level = a.level() == b.level() ? Math.min(max, a.level() + 1) : Math.max(a.level(), b.level());
         if (a.level() == max && b.level() == max) return null;
         return createBook(a.type(), level);
@@ -342,6 +347,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         String name = item.getType().name();
         return switch (type) {
             case "bulldozer", "bulldozer2" -> name.endsWith("_PICKAXE");
+            case "sharpness" -> name.endsWith("_SWORD") || name.endsWith("_AXE");
             case "unbreaking" -> item.getType().getMaxDurability() > 0
                     && !name.endsWith("_SWORD") && !name.endsWith("_AXE")
                     && !name.equals("BOW") && !name.equals("CROSSBOW")
@@ -363,6 +369,13 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
                 if (old != null && old >= level) return null;
                 meta.getPersistentDataContainer().set(bulldozerLevelKey, PersistentDataType.INTEGER, level);
                 addCustomLore(meta, "§bCustomChars: §6" + (level == 2 ? "Бульдозер II (6x6)" : "Бульдозер (3x3)"));
+            }
+            case "sharpness" -> {
+                int old = result.getEnchantmentLevel(Enchantment.SHARPNESS);
+                int level = mergedLevel(old, data.level(), 7);
+                result.removeEnchantment(Enchantment.SHARPNESS);
+                result.addUnsafeEnchantment(Enchantment.SHARPNESS, level);
+                addCustomLore(meta, "§bCustomChars: §cОстрота " + roman(level));
             }
             case "unbreaking" -> {
                 int old = result.getEnchantmentLevel(Enchantment.UNBREAKING);
