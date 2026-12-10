@@ -29,6 +29,7 @@
         <module>SetHome</module>
         <module>LegendaryWeapons</module>
         <module>Vanish</module>
+        <module>CustomChars</module>
     </modules>
     <repositories>
         <repository>
