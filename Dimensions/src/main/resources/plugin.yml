@@ -1,0 +1,20 @@
+name: Dimensions
+version: 1.0.0
+main: ru.essde.dimensions.DimensionsPlugin
+api-version: '1.21'
+author: essde342-bit
+description: Manual and scheduled access control for Nether and End
+
+commands:
+  dimensions:
+    description: Управление доступом в Ад и Энд
+    aliases: [dim]
+    usage: /dimensions <status|end|nether|reload>
+
+permissions:
+  dimensions.admin:
+    description: Управление закрытием и расписанием измерений
+    default: op
+  dimensions.bypass:
+    description: Позволяет входить в закрытые измерения
+    default: op
