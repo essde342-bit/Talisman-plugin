@@ -1,0 +1,387 @@
+package ru.essde.hub;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Difficulty;
+import org.bukkit.GameRule;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
+import org.bukkit.boss.BarColor;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+public final class HubPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
+    private World hubWorld;
+    private String worldName;
+    private int platformY;
+    private int maxExpandRadius;
+    private Material platformMaterial;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        loadSettings();
+
+        World existing = Bukkit.getWorld(worldName);
+        if (existing == null) {
+            WorldCreator creator = new WorldCreator(worldName)
+                    .environment(World.Environment.NORMAL)
+                    .type(WorldType.NORMAL)
+                    .generator(new VoidGenerator());
+            existing = Bukkit.createWorld(creator);
+        }
+
+        if (existing == null) {
+            getLogger().severe("Не удалось создать или загрузить мир хаба: " + worldName);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        hubWorld = existing;
+        prepareWorld();
+
+        if (getCommand("hub") != null) {
+            getCommand("hub").setExecutor(this);
+            getCommand("hub").setTabCompleter(this);
+        }
+
+        getServer().getPluginManager().registerEvents(this, this);
+        getLogger().info("Hub включён. Мир: " + worldName + ", стартовая платформа: 1 блок.");
+    }
+
+    private void loadSettings() {
+        worldName = getConfig().getString("world-name", "hub");
+        if (worldName == null || worldName.isBlank()) {
+            worldName = "hub";
+        }
+
+        platformY = Math.max(getConfig().getInt("platform-y", 64), getServer().getWorlds().get(0).getMinHeight());
+        maxExpandRadius = Math.max(1, Math.min(getConfig().getInt("max-expand-radius", 100), 500));
+
+        Material configured = Material.matchMaterial(getConfig().getString("platform-block", "STONE"));
+        platformMaterial = configured != null && configured.isBlock() && !configured.isAir()
+                ? configured
+                : Material.STONE;
+    }
+
+    private void prepareWorld() {
+        hubWorld.setDifficulty(Difficulty.PEACEFUL);
+        hubWorld.setPVP(false);
+        hubWorld.setStorm(false);
+        hubWorld.setThundering(false);
+        hubWorld.setTime(6000L);
+        hubWorld.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+        hubWorld.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
+        hubWorld.setGameRule(GameRule.DO_MOB_SPAWNING, false);
+        hubWorld.setGameRule(GameRule.DO_FIRE_TICK, false);
+
+        Chunk spawnChunk = hubWorld.getChunkAt(0, 0);
+        spawnChunk.load(true);
+
+        // Создаёт единственный стартовый блок, если на его месте пустота.
+        if (hubWorld.getBlockAt(0, platformY, 0).getType().isAir()) {
+            hubWorld.getBlockAt(0, platformY, 0).setType(platformMaterial, false);
+        }
+
+        hubWorld.setSpawnLocation(getHubSpawn());
+    }
+
+    private Location getHubSpawn() {
+        return new Location(
+                hubWorld,
+                getConfig().getDouble("spawn.x", 0.5),
+                getConfig().getDouble("spawn.y", platformY + 1.0),
+                getConfig().getDouble("spawn.z", 0.5),
+                (float) getConfig().getDouble("spawn.yaw", 0.0),
+                (float) getConfig().getDouble("spawn.pitch", 0.0)
+        );
+    }
+
+    private boolean isHub(World world) {
+        return world != null && world.getName().equalsIgnoreCase(worldName);
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (player.isOnline() && hubWorld != null) {
+                player.teleport(getHubSpawn());
+            }
+        }, 1L);
+    }
+
+    @EventHandler
+    public void onRespawn(PlayerRespawnEvent event) {
+        event.setRespawnLocation(getHubSpawn());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§cСтроительство в хабе доступно только администраторам.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§cРазрушение блоков в хабе доступно только администраторам.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent event) {
+        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent event) {
+        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onBlockIgnite(BlockIgniteEvent event) {
+        if (isHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onBlockBurn(BlockBurnEvent event) {
+        if (isHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onEntityExplode(EntityExplodeEvent event) {
+        if (isHub(event.getLocation().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onBlockExplode(BlockExplodeEvent event) {
+        if (isHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (isHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onCreatureSpawn(CreatureSpawnEvent event) {
+        if (isHub(event.getLocation().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerDamage(EntityDamageEvent event) {
+        if (event.getEntity() instanceof Player player && isHub(player.getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onFoodChange(FoodLevelChangeEvent event) {
+        if (event.getEntity() instanceof Player player && isHub(player.getWorld())) {
+            event.setCancelled(true);
+            player.setFoodLevel(20);
+            player.setSaturation(20.0f);
+        }
+    }
+
+    @EventHandler
+    public void onWeatherChange(WeatherChangeEvent event) {
+        if (isHub(event.getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerMove(PlayerMoveEvent event) {
+        if (!isHub(event.getPlayer().getWorld()) || event.getTo() == null) {
+            return;
+        }
+
+        if (event.getTo().getY() < 0.0) {
+            Location safe = getHubSpawn();
+            safe.setYaw(event.getTo().getYaw());
+            safe.setPitch(event.getTo().getPitch());
+            event.setTo(safe);
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("Эту команду может использовать только игрок: /hub");
+                return true;
+            }
+            if (!player.hasPermission("hub.use")) {
+                player.sendMessage("§cУ тебя нет прав на использование этой команды.");
+                return true;
+            }
+            player.teleport(getHubSpawn());
+            player.sendMessage("§aТы телепортирован в хаб.");
+            return true;
+        }
+
+        if (args[0].equalsIgnoreCase("expand")) {
+            if (!sender.hasPermission("hub.expand")) {
+                sender.sendMessage("§cНедостаточно прав. Нужно разрешение hub.expand.");
+                return true;
+            }
+            if (args.length != 2) {
+                sender.sendMessage("§eИспользование: /hub expand <радиус>");
+                return true;
+            }
+
+            int radius;
+            try {
+                radius = Integer.parseInt(args[1]);
+            } catch (NumberFormatException exception) {
+                sender.sendMessage("§cРадиус должен быть целым числом.");
+                return true;
+            }
+
+            if (radius < 1 || radius > maxExpandRadius) {
+                sender.sendMessage("§cДопустимый радиус: от 1 до " + maxExpandRadius + ".");
+                return true;
+            }
+
+            expandPlatform(radius);
+            sender.sendMessage("§aПлатформа расширена до размера " + (radius * 2 + 1) + "x" + (radius * 2 + 1) + ".");
+            return true;
+        }
+
+        if (args[0].equalsIgnoreCase("setspawn")) {
+            if (!sender.hasPermission("hub.admin")) {
+                sender.sendMessage("§cНедостаточно прав. Нужно разрешение hub.admin.");
+                return true;
+            }
+            if (!(sender instanceof Player player) || !isHub(player.getWorld())) {
+                sender.sendMessage("§cЭту команду нужно выполнить игроком, находясь в мире хаба.");
+                return true;
+            }
+
+            Location location = player.getLocation();
+            getConfig().set("spawn.x", location.getX());
+            getConfig().set("spawn.y", location.getY());
+            getConfig().set("spawn.z", location.getZ());
+            getConfig().set("spawn.yaw", location.getYaw());
+            getConfig().set("spawn.pitch", location.getPitch());
+            saveConfig();
+            hubWorld.setSpawnLocation(location);
+            player.sendMessage("§aТочка появления хаба сохранена.");
+            return true;
+        }
+
+        sender.sendMessage("§eКоманды хаба:");
+        sender.sendMessage("§7/hub §f— телепортироваться в хаб");
+        sender.sendMessage("§7/hub expand <радиус> §f— расширить платформу");
+        sender.sendMessage("§7/hub setspawn §f— установить точку появления (админ)");
+        return true;
+    }
+
+    private void expandPlatform(int radius) {
+        int minChunk = Math.floorDiv(-radius, 16);
+        int maxChunk = Math.floorDiv(radius, 16);
+        for (int chunkX = minChunk; chunkX <= maxChunk; chunkX++) {
+            for (int chunkZ = minChunk; chunkZ <= maxChunk; chunkZ++) {
+                hubWorld.getChunkAt(chunkX, chunkZ).load(true);
+            }
+        }
+
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                hubWorld.getBlockAt(x, platformY, z).setType(platformMaterial, false);
+            }
+        }
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 1) {
+            return List.of("expand", "setspawn").stream()
+                    .filter(option -> option.startsWith(args[0].toLowerCase()))
+                    .toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("expand")) {
+            return List.of("5", "10", "20", "50")
+                    .stream()
+                    .filter(value -> value.startsWith(args[1]))
+                    .toList();
+        }
+        return Collections.emptyList();
+    }
+
+    private static final class VoidGenerator extends ChunkGenerator {
+        @Override
+        public ChunkData generateChunkData(World world, Random random, int chunkX, int chunkZ, BiomeGrid biome) {
+            return createChunkData(world);
+        }
+
+        @Override
+        public List<BlockPopulator> getDefaultPopulators(World world) {
+            return Collections.emptyList();
+        }
+
+        @Override public boolean shouldGenerateNoise() { return false; }
+        @Override public boolean shouldGenerateSurface() { return false; }
+        @Override public boolean shouldGenerateBedrock() { return false; }
+        @Override public boolean shouldGenerateCaves() { return false; }
+        @Override public boolean shouldGenerateDecorations() { return false; }
+        @Override public boolean shouldGenerateMobs() { return false; }
+        @Override public boolean shouldGenerateStructures() { return false; }
+    }
+}
