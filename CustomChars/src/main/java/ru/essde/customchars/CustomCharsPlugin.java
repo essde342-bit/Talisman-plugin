@@ -342,7 +342,10 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         String name = item.getType().name();
         return switch (type) {
             case "bulldozer", "bulldozer2" -> name.endsWith("_PICKAXE");
-            case "unbreaking" -> item.getType().getMaxDurability() > 0;
+            case "unbreaking" -> item.getType().getMaxDurability() > 0
+                    && !name.endsWith("_SWORD") && !name.endsWith("_AXE")
+                    && !name.equals("BOW") && !name.equals("CROSSBOW")
+                    && !name.equals("TRIDENT") && !name.equals("MACE");
             case "protection" -> name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
                     || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
                     || item.getType() == Material.TURTLE_HELMET;
