@@ -1,0 +1,38 @@
+name: Build Dimensions plugin
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "Dimensions/**"
+      - "pom.xml"
+      - ".github/workflows/dimensions.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build Dimensions
+        run: mvn --batch-mode --no-transfer-progress -pl Dimensions -am package
+
+      - name: Upload Dimensions JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dimensions-1.0.0
+          path: Dimensions/target/Dimensions-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 30
