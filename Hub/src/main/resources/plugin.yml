@@ -1,0 +1,28 @@
+name: Hub
+version: 1.0.0
+main: ru.essde.hub.HubPlugin
+api-version: '1.21'
+author: essde342-bit
+description: Void hub world with protected building and platform expansion
+
+commands:
+  hub:
+    description: Телепортация в хаб и управление платформой
+    usage: /hub [expand <радиус>|setspawn]
+
+permissions:
+  hub.use:
+    description: Позволяет телепортироваться в хаб
+    default: true
+  hub.expand:
+    description: Позволяет модераторам расширять платформу командой
+    default: false
+  hub.build:
+    description: Позволяет строить и ломать блоки в хабе
+    default: false
+  hub.admin:
+    description: Полный доступ к управлению хабом и строительству
+    default: op
+    children:
+      hub.build: true
+      hub.expand: true
