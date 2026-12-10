@@ -30,6 +30,7 @@
         <module>LegendaryWeapons</module>
         <module>Vanish</module>
         <module>CustomChars</module>
+        <module>Hub</module>
     </modules>
     <repositories>
         <repository>
