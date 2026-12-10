@@ -4,6 +4,7 @@ main: ru.essde.hub.HubPlugin
 api-version: '1.21'
 author: essde342-bit
 description: Void hub world with protected building and platform expansion
+softdepend: [AuthMe]
 
 commands:
   hub:
