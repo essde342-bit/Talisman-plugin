@@ -24,7 +24,9 @@ import java.util.regex.Pattern;
 
 public final class DimensionsPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
 
-    private static final Pattern DURATION_PART = Pattern.compile("(\\d+)([smh])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DURATION_PART = Pattern.compile(
+            "(\\d+)(сек|с|мин|м|час(?:а|ов)?|ч|seconds?|sec|s|minutes?|min|m|hours?|hr|h)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final long MAX_DURATION_MILLIS = 365L * 24 * 60 * 60 * 1000;
 
     private final boolean[] openStates = new boolean[Dimension.values().length];
@@ -94,10 +96,11 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
                 if (amount <= 0L) {
                     return -1L;
                 }
-                long multiplier = switch (matcher.group(2).toLowerCase(Locale.ROOT)) {
-                    case "s" -> 1_000L;
-                    case "m" -> 60_000L;
-                    case "h" -> 3_600_000L;
+                String unit = matcher.group(2).toLowerCase(Locale.ROOT);
+                long multiplier = switch (unit) {
+                    case "с", "сек", "s", "sec", "second", "seconds" -> 1_000L;
+                    case "м", "мин", "m", "min", "minute", "minutes" -> 60_000L;
+                    case "ч", "час", "часа", "часов", "h", "hr", "hour", "hours" -> 3_600_000L;
                     default -> -1L;
                 };
                 total = Math.addExact(total, Math.multiplyExact(amount, multiplier));
@@ -207,12 +210,12 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
                 if (args.length >= 3) {
                     if (args.length != 3) {
                         sender.sendMessage("§eИспользование: /dim " + dimension.commandName
-                                + " close <время>, например 30s, 15m, 2h или 1h30m.");
+                                + " close <время>, например 30s, 15m, 2h, 30сек или 1ч30м.");
                         return true;
                     }
                     duration = parseDurationMillis(args[2]);
                     if (duration <= 0L) {
-                        sender.sendMessage("§cНеверное время. Примеры: 30s, 15m, 2h, 1h30m. Максимум — 365 дней.");
+                        sender.sendMessage("§cНеверное время. Примеры: 30s, 15m, 2h, 30сек, 15мин, 2ч, 1h30m. Максимум — 365 дней.");
                         return true;
                     }
                 }
@@ -265,7 +268,7 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
         sender.sendMessage("§7/dim status");
         sender.sendMessage("§7/dim <end|nether> open");
         sender.sendMessage("§7/dim <end|nether> close [время]");
-        sender.sendMessage("§8Время: 30s, 15m, 2h, 1h30m");
+        sender.sendMessage("§8Время: 30s, 15m, 2h, 30сек, 15мин, 2ч");
         sender.sendMessage("§7/dim reload");
     }
 
