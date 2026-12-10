@@ -9,38 +9,40 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
-import org.bukkit.boss.BarColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
-import org.bukkit.event.entity.FoodLevelChangeEvent;
-import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -52,10 +54,14 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private int maxExpandRadius;
     private Material platformMaterial;
 
+    private File inventoryFile;
+    private YamlConfiguration inventoryData;
+
     @Override
     public void onEnable() {
         saveDefaultConfig();
         loadSettings();
+        loadInventoryData();
 
         World existing = Bukkit.getWorld(worldName);
         if (existing == null) {
@@ -90,13 +96,22 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             worldName = "hub";
         }
 
-        platformY = Math.max(getConfig().getInt("platform-y", 64), getServer().getWorlds().get(0).getMinHeight());
+        platformY = Math.max(getConfig().getInt("platform-y", 64),
+                getServer().getWorlds().get(0).getMinHeight());
         maxExpandRadius = Math.max(1, Math.min(getConfig().getInt("max-expand-radius", 100), 500));
 
         Material configured = Material.matchMaterial(getConfig().getString("platform-block", "STONE"));
         platformMaterial = configured != null && configured.isBlock() && !configured.isAir()
                 ? configured
                 : Material.STONE;
+    }
+
+    private void loadInventoryData() {
+        if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
+            getLogger().warning("Не удалось создать папку для сохранения инвентарей.");
+        }
+        inventoryFile = new File(getDataFolder(), "inventories.yml");
+        inventoryData = YamlConfiguration.loadConfiguration(inventoryFile);
     }
 
     private void prepareWorld() {
@@ -147,8 +162,93 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        boolean wasInHub = isHub(event.getFrom());
+        boolean isNowInHub = isHub(player.getWorld());
+
+        if (wasInHub == isNowInHub) {
+            return;
+        }
+
+        if (isNowInHub) {
+            saveInventory(player, "survival");
+            restoreInventory(player, "hub");
+            player.setFoodLevel(20);
+            player.setSaturation(20.0f);
+        } else {
+            saveInventory(player, "hub");
+            restoreInventory(player, "survival");
+        }
+    }
+
+    @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
-        event.setRespawnLocation(getHubSpawn());
+        if (isHub(event.getPlayer().getWorld())) {
+            event.setRespawnLocation(getHubSpawn());
+        }
+    }
+
+    private void saveInventory(Player player, String storageName) {
+        String path = player.getUniqueId() + "." + storageName;
+        PlayerInventory inventory = player.getInventory();
+
+        inventoryData.set(path + ".storage", inventory.getStorageContents());
+        inventoryData.set(path + ".armor", inventory.getArmorContents());
+        inventoryData.set(path + ".offhand", inventory.getItemInOffHand());
+        inventoryData.set(path + ".level", player.getLevel());
+        inventoryData.set(path + ".experience", player.getExp());
+        inventoryData.set(path + ".total-experience", player.getTotalExperience());
+
+        saveInventoryData();
+    }
+
+    private void restoreInventory(Player player, String storageName) {
+        String path = player.getUniqueId() + "." + storageName;
+        PlayerInventory inventory = player.getInventory();
+
+        inventory.clear();
+        inventory.setStorageContents(readItemArray(path + ".storage", inventory.getStorageContents().length));
+        inventory.setArmorContents(readItemArray(path + ".armor", inventory.getArmorContents().length));
+
+        Object offhand = inventoryData.get(path + ".offhand");
+        inventory.setItemInOffHand(offhand instanceof ItemStack item ? item : new ItemStack(Material.AIR));
+
+        if (!inventoryData.contains(path + ".storage")) {
+            player.setTotalExperience(0);
+            player.setLevel(0);
+            player.setExp(0.0f);
+            return;
+        }
+
+        player.setTotalExperience(inventoryData.getInt(path + ".total-experience"));
+        player.setLevel(inventoryData.getInt(path + ".level"));
+        player.setExp((float) Math.max(0.0, Math.min(1.0, inventoryData.getDouble(path + ".experience"))));
+    }
+
+    private ItemStack[] readItemArray(String path, int expectedSize) {
+        ItemStack[] result = new ItemStack[expectedSize];
+        Object stored = inventoryData.get(path);
+
+        if (stored instanceof ItemStack[] items) {
+            System.arraycopy(items, 0, result, 0, Math.min(items.length, result.length));
+        } else if (stored instanceof List<?> list) {
+            for (int i = 0; i < Math.min(list.size(), result.length); i++) {
+                if (list.get(i) instanceof ItemStack item) {
+                    result[i] = item;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private void saveInventoryData() {
+        try {
+            inventoryData.save(inventoryFile);
+        } catch (IOException exception) {
+            getLogger().severe("Не удалось сохранить инвентари: " + exception.getMessage());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
