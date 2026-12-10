@@ -184,12 +184,42 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
                 sender.sendMessage("§c" + dimension.displayName + " закрыт до следующего ручного открытия.");
             }
             case "schedule", "расписание" -> {
+                if (args.length >= 3 && (args[2].equalsIgnoreCase("set")
+                        || args[2].equalsIgnoreCase("установить"))) {
+                    if (args.length != 5) {
+                        sender.sendMessage("§eИспользование: /dim " + dimension.commandName
+                                + " schedule set <ЧЧ:ММ> <ЧЧ:ММ>");
+                        return true;
+                    }
+                    try {
+                        LocalTime from = LocalTime.parse(args[3]);
+                        LocalTime until = LocalTime.parse(args[4]);
+                        if (from.equals(until)) {
+                            sender.sendMessage("§cВремя открытия и закрытия не должно совпадать.");
+                            return true;
+                        }
+                        getConfig().set(base + ".schedule.open-from", from.toString().length() == 5
+                                ? from.toString() : String.format("%02d:%02d", from.getHour(), from.getMinute()));
+                        getConfig().set(base + ".schedule.open-until", until.toString().length() == 5
+                                ? until.toString() : String.format("%02d:%02d", until.getHour(), until.getMinute()));
+                        getConfig().set(base + ".schedule.enabled", true);
+                        saveConfig();
+                        refreshAll(true);
+                        sender.sendMessage("§aРасписание для " + dimension.displayName + " обновлено: §e"
+                                + getConfig().getString(base + ".schedule.open-from") + "–"
+                                + getConfig().getString(base + ".schedule.open-until"));
+                    } catch (DateTimeParseException exception) {
+                        sender.sendMessage("§cНеверный формат времени. Используй ЧЧ:ММ, например 18:00.");
+                    }
+                    return true;
+                }
+
                 if (args.length < 3 || (!args[2].equalsIgnoreCase("on")
                         && !args[2].equalsIgnoreCase("off")
                         && !args[2].equalsIgnoreCase("вкл")
                         && !args[2].equalsIgnoreCase("выкл"))) {
-                    sender.sendMessage("§eИспользование: /dimensions " + dimension.commandName
-                            + " schedule <on|off>");
+                    sender.sendMessage("§eИспользование: /dim " + dimension.commandName
+                            + " schedule <set <ЧЧ:ММ> <ЧЧ:ММ>|on|off>");
                     return true;
                 }
 
@@ -241,6 +271,7 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
         sender.sendMessage("§eКоманды Dimensions:");
         sender.sendMessage("§7/dimensions status");
         sender.sendMessage("§7/dimensions <end|nether> <open|close>");
+        sender.sendMessage("§7/dimensions <end|nether> schedule set <ЧЧ:ММ> <ЧЧ:ММ>");
         sender.sendMessage("§7/dimensions <end|nether> schedule <on|off>");
         sender.sendMessage("§7/dimensions reload");
     }
@@ -276,7 +307,17 @@ public final class DimensionsPlugin extends JavaPlugin implements Listener, Comm
         }
         if (args.length == 3 && parseDimension(args[0]) != null
                 && (args[1].equalsIgnoreCase("schedule") || args[1].equalsIgnoreCase("расписание"))) {
-            return filter(List.of("on", "off"), args[2]);
+            return filter(List.of("set", "on", "off"), args[2]);
+        }
+        if (args.length == 4 && parseDimension(args[0]) != null
+                && (args[1].equalsIgnoreCase("schedule") || args[1].equalsIgnoreCase("расписание"))
+                && args[2].equalsIgnoreCase("set")) {
+            return List.of("18:00", "20:00", "22:00");
+        }
+        if (args.length == 5 && parseDimension(args[0]) != null
+                && (args[1].equalsIgnoreCase("schedule") || args[1].equalsIgnoreCase("расписание"))
+                && args[2].equalsIgnoreCase("set")) {
+            return List.of("22:00", "23:00", "00:00");
         }
         return Collections.emptyList();
     }
