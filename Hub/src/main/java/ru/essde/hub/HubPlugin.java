@@ -38,6 +38,15 @@ import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -56,6 +65,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     private File inventoryFile;
     private YamlConfiguration inventoryData;
+    private static final String MENU_TITLE = "§8Выбор сервера";
+    private static final int COMPASS_SLOT = 4;
 
     @Override
     public void onEnable() {
@@ -154,11 +165,141 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (player.isOnline() && hubWorld != null) {
-                player.teleport(getHubSpawn());
+
+        // Если AuthMe установлен, ждём фактической авторизации через его API.
+        if (Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
+            final BukkitTask[] task = new BukkitTask[1];
+            task[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+                if (!player.isOnline()) {
+                    task[0].cancel();
+                    return;
+                }
+                try {
+                    Class<?> apiClass = Class.forName("fr.xephi.authme.api.v3.AuthMeApi");
+                    Object api = apiClass.getMethod("getInstance").invoke(null);
+                    if (api == null) return;
+                    boolean authenticated = (boolean) apiClass
+                            .getMethod("isAuthenticated", Player.class).invoke(api, player);
+                    if (authenticated) {
+                        task[0].cancel();
+                        sendToHub(player);
+                    }
+                } catch (ReflectiveOperationException exception) {
+                    task[0].cancel();
+                    getLogger().severe("Не удалось подключиться к AuthMe API. Игрок не будет перемещён до авторизации.");
+                    getLogger().severe(exception.getMessage());
+                }
+            }, 1L, 10L);
+        } else {
+            Bukkit.getScheduler().runTaskLater(this, () -> sendToHub(player), 1L);
+        }
+    }
+
+    private void sendToHub(Player player) {
+        if (!player.isOnline() || hubWorld == null || isHub(player.getWorld())) return;
+        player.teleport(getHubSpawn());
+        giveSelectorCompass(player);
+        player.sendMessage("§aАвторизация пройдена. Добро пожаловать в хаб!");
+    }
+
+    private void giveSelectorCompass(Player player) {
+        ItemStack compass = new ItemStack(Material.COMPASS);
+        ItemMeta meta = compass.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§b§lВыбор сервера");
+            meta.setLore(List.of("§7Нажми ПКМ или ЛКМ", "§7чтобы открыть меню режимов."));
+            compass.setItemMeta(meta);
+        }
+        player.getInventory().setItem(COMPASS_SLOT, compass);
+    }
+
+    private void openServerMenu(Player player) {
+        Inventory menu = Bukkit.createInventory(null, 27, MENU_TITLE);
+        World survival = getSurvivalWorld();
+        if (survival != null) {
+            ItemStack item = new ItemStack(Material.GRASS_BLOCK);
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                meta.setDisplayName("§a§lОбычный мир");
+                meta.setLore(List.of("§7Перейти в основной мир", "§eНажми, чтобы отправиться."));
+                item.setItemMeta(meta);
             }
-        }, 1L);
+            menu.setItem(13, item);
+        }
+        player.openInventory(menu);
+    }
+
+    private World getSurvivalWorld() {
+        String configured = getConfig().getString("survival-world", "");
+        if (configured != null && !configured.isBlank()) {
+            World selected = Bukkit.getWorld(configured);
+            if (selected != null && !isHub(selected)) return selected;
+        }
+        World namedWorld = Bukkit.getWorld("world");
+        if (namedWorld != null && !isHub(namedWorld)) return namedWorld;
+        return Bukkit.getWorlds().stream().filter(world -> !isHub(world)).findFirst().orElse(null);
+    }
+
+    @EventHandler
+    public void onCompassUse(PlayerInteractEvent event) {
+        Player player = event.getPlayer();
+        if (!isHub(player.getWorld()) || event.getItem() == null
+                || event.getItem().getType() != Material.COMPASS) return;
+        Action action = event.getAction();
+        if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK
+                || action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK) {
+            event.setCancelled(true);
+            openServerMenu(player);
+        }
+    }
+
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
+        if (MENU_TITLE.equals(event.getView().getTitle())) {
+            event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player player)) return;
+            if (event.getRawSlot() == 13) {
+                World destination = getSurvivalWorld();
+                if (destination == null) {
+                    player.sendMessage("§cОсновной мир не найден. Проверьте настройку survival-world.");
+                    player.closeInventory();
+                    return;
+                }
+                player.closeInventory();
+                player.teleport(destination.getSpawnLocation());
+                player.sendMessage("§aВы перемещены в обычный мир.");
+            }
+            return;
+        }
+        if (event.getWhoClicked() instanceof Player player && isHub(player.getWorld())
+                && event.getClickedInventory() == player.getInventory()
+                && event.getSlot() == COMPASS_SLOT) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onMenuDrag(InventoryDragEvent event) {
+        if (MENU_TITLE.equals(event.getView().getTitle())) event.setCancelled(true);
+        else if (event.getWhoClicked() instanceof Player player && isHub(player.getWorld())
+                && event.getRawSlots().contains(COMPASS_SLOT)) event.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onCompassDrop(PlayerDropItemEvent event) {
+        if (isHub(event.getPlayer().getWorld())
+                && event.getItemDrop().getItemStack().getType() == Material.COMPASS) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onCompassSwap(PlayerSwapHandItemsEvent event) {
+        if (isHub(event.getPlayer().getWorld())
+                && (event.getMainHandItem().getType() == Material.COMPASS
+                || event.getOffHandItem().getType() == Material.COMPASS)) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler
@@ -174,6 +315,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         if (isNowInHub) {
             saveInventory(player, "survival");
             restoreInventory(player, "hub");
+            giveSelectorCompass(player);
             player.setFoodLevel(20);
             player.setSaturation(20.0f);
         } else {
