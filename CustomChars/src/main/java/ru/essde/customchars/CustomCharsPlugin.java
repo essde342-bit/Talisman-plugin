@@ -373,22 +373,22 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
             case "sharpness" -> {
                 int old = result.getEnchantmentLevel(Enchantment.SHARPNESS);
                 int level = mergedLevel(old, data.level(), 7);
-                result.removeEnchantment(Enchantment.SHARPNESS);
-                result.addUnsafeEnchantment(Enchantment.SHARPNESS, level);
+                meta.removeEnchant(Enchantment.SHARPNESS);
+                meta.addEnchant(Enchantment.SHARPNESS, level, true);
                 addCustomLore(meta, "§bCustomChars: §cОстрота " + roman(level));
             }
             case "unbreaking" -> {
                 int old = result.getEnchantmentLevel(Enchantment.UNBREAKING);
                 int level = mergedLevel(old, data.level(), 5);
-                result.removeEnchantment(Enchantment.UNBREAKING);
-                result.addUnsafeEnchantment(Enchantment.UNBREAKING, level);
+                meta.removeEnchant(Enchantment.UNBREAKING);
+                meta.addEnchant(Enchantment.UNBREAKING, level, true);
                 addCustomLore(meta, "§bCustomChars: §bПрочность " + roman(level));
             }
             case "protection" -> {
                 int old = result.getEnchantmentLevel(Enchantment.PROTECTION);
                 int level = mergedLevel(old, data.level(), 5);
-                result.removeEnchantment(Enchantment.PROTECTION);
-                result.addUnsafeEnchantment(Enchantment.PROTECTION, level);
+                meta.removeEnchant(Enchantment.PROTECTION);
+                meta.addEnchant(Enchantment.PROTECTION, level, true);
                 addCustomLore(meta, "§bCustomChars: §aЗащита " + roman(level));
             }
             default -> { return null; }
