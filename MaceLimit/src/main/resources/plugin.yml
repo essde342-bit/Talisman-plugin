@@ -8,7 +8,7 @@ description: Глобальное ограничение на создание �
 commands:
   macelimit:
     description: Показывает и изменяет глобальный лимит булав
-    usage: /macelimit [status|set <число>|reload]
+    usage: /macelimit [status|set <число>|setcount <число>|reload]
     aliases: [maces]
 
 permissions:
