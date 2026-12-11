@@ -242,10 +242,13 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                 return;
             }
 
-            // Сначала отправляем игрока в отдельный пустой мир авторизации.
-            if (!isHub(player.getWorld()) && !isAuthWorld(player.getWorld())) {
+            // Сохраняем исходный инвентарь, затем оставляем игроку пустой инвентарь на экране авторизации.
+            if (isHub(player.getWorld())) {
+                saveInventory(player, "hub");
+            } else if (!isAuthWorld(player.getWorld())) {
                 saveInventory(player, "survival");
             }
+            clearPlayerInventory(player);
             player.teleport(getAuthSpawn());
 
             if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
@@ -439,6 +442,16 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         } else if (isAuthWorld(event.getPlayer().getWorld())) {
             event.setRespawnLocation(getAuthSpawn());
         }
+    }
+
+    private void clearPlayerInventory(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        inventory.clear();
+        inventory.setArmorContents(new ItemStack[inventory.getArmorContents().length]);
+        inventory.setItemInOffHand(new ItemStack(Material.AIR));
+        player.setTotalExperience(0);
+        player.setLevel(0);
+        player.setExp(0.0f);
     }
 
     private void saveInventory(Player player, String storageName) {
