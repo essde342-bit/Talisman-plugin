@@ -21,9 +21,13 @@ permissions:
   hub.build:
     description: Позволяет строить и ломать блоки в хабе
     default: false
+  hub.chat:
+    description: Позволяет писать в чат в хабе
+    default: op
   hub.admin:
     description: Полный доступ к управлению хабом и строительству
     default: op
     children:
       hub.build: true
       hub.expand: true
+      hub.chat: true
