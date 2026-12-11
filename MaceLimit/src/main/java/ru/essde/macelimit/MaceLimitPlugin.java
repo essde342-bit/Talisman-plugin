@@ -166,6 +166,34 @@ public final class MaceLimitPlugin extends JavaPlugin implements Listener, Comma
             return true;
         }
 
+        if (args[0].equalsIgnoreCase("setcount")) {
+            if (args.length != 2) {
+                sendMessage(sender, "messages.usage");
+                return true;
+            }
+
+            try {
+                int newCount = Integer.parseInt(args[1]);
+                if (newCount < 0 || newCount > MAX_CONFIGURED_LIMIT) {
+                    sendMessage(sender, "messages.invalid-number");
+                    return true;
+                }
+
+                int previousCount = craftedCount;
+                craftedCount = newCount;
+                if (!saveData()) {
+                    craftedCount = previousCount;
+                    sendMessage(sender, "messages.save-error");
+                    return true;
+                }
+
+                sendMessage(sender, "messages.count-updated");
+            } catch (NumberFormatException exception) {
+                sendMessage(sender, "messages.invalid-number");
+            }
+            return true;
+        }
+
         if (args[0].equalsIgnoreCase("reload")) {
             reloadConfig();
             readLimit();
@@ -184,9 +212,11 @@ public final class MaceLimitPlugin extends JavaPlugin implements Listener, Comma
             suggestions.add("status");
             if (sender.hasPermission("macelimit.admin")) {
                 suggestions.add("set");
+                suggestions.add("setcount");
                 suggestions.add("reload");
             }
-        } else if (args.length == 2 && args[0].equalsIgnoreCase("set")
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("set")
+                || args[0].equalsIgnoreCase("setcount"))
                 && sender.hasPermission("macelimit.admin")) {
             suggestions.add("5");
             suggestions.add("10");
