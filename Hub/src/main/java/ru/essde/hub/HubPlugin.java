@@ -31,6 +31,7 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
@@ -58,7 +59,9 @@ import java.util.Random;
 
 public final class HubPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private World hubWorld;
+    private World authWorld;
     private String worldName;
+    private String authWorldName;
     private int platformY;
     private int maxExpandRadius;
     private Material platformMaterial;
@@ -92,6 +95,24 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         hubWorld = existing;
         prepareWorld();
 
+        World existingAuthWorld = Bukkit.getWorld(authWorldName);
+        if (existingAuthWorld == null) {
+            WorldCreator authCreator = new WorldCreator(authWorldName)
+                    .environment(World.Environment.NORMAL)
+                    .type(WorldType.NORMAL)
+                    .generator(new VoidGenerator());
+            existingAuthWorld = Bukkit.createWorld(authCreator);
+        }
+
+        if (existingAuthWorld == null) {
+            getLogger().severe("Не удалось создать или загрузить мир авторизации: " + authWorldName);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        authWorld = existingAuthWorld;
+        prepareAuthWorld();
+
         if (getCommand("hub") != null) {
             getCommand("hub").setExecutor(this);
             getCommand("hub").setTabCompleter(this);
@@ -105,6 +126,15 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         worldName = getConfig().getString("world-name", "hub");
         if (worldName == null || worldName.isBlank()) {
             worldName = "hub";
+        }
+
+        authWorldName = getConfig().getString("auth-world-name", "auth");
+        if (authWorldName == null || authWorldName.isBlank()) {
+            authWorldName = "auth";
+        }
+        if (authWorldName.equalsIgnoreCase(worldName)) {
+            authWorldName = worldName + "_auth";
+            getLogger().warning("Мир авторизации не может совпадать с хабом. Используется " + authWorldName + ".");
         }
 
         platformY = Math.max(getConfig().getInt("platform-y", 64),
@@ -158,16 +188,70 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         );
     }
 
+    private void prepareAuthWorld() {
+        authWorld.setDifficulty(Difficulty.PEACEFUL);
+        authWorld.setPVP(false);
+        authWorld.setStorm(false);
+        authWorld.setThundering(false);
+        authWorld.setTime(6000L);
+        authWorld.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+        authWorld.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
+        authWorld.setGameRule(GameRule.DO_MOB_SPAWNING, false);
+        authWorld.setGameRule(GameRule.DO_FIRE_TICK, false);
+        authWorld.setSpawnLocation(getAuthSpawn());
+        authWorld.getChunkAt(0, 0).load(true);
+    }
+
+    private Location getAuthSpawn() {
+        return new Location(authWorld, 0.5, 65.0, 0.5, 0.0f, 0.0f);
+    }
+
     private boolean isHub(World world) {
         return world != null && world.getName().equalsIgnoreCase(worldName);
     }
 
-    @EventHandler
+    private boolean isAuthWorld(World world) {
+        return world != null && world.getName().equalsIgnoreCase(authWorldName);
+    }
+
+    private boolean isAuthMeAuthenticated(Player player) throws ReflectiveOperationException {
+        Class<?> apiClass = Class.forName("fr.xephi.authme.api.v3.AuthMeApi");
+        Object api = apiClass.getMethod("getInstance").invoke(null);
+        return api != null && (boolean) apiClass
+                .getMethod("isAuthenticated", Player.class).invoke(api, player);
+    }
+
+    private boolean isPlayerAuthenticated(Player player) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
+            return true;
+        }
+        try {
+            return isAuthMeAuthenticated(player);
+        } catch (ReflectiveOperationException exception) {
+            return false;
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
 
-        // Если AuthMe установлен, ждём фактической авторизации через его API.
-        if (Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline()) {
+                return;
+            }
+
+            // Сначала отправляем игрока в отдельный пустой мир авторизации.
+            if (!isHub(player.getWorld()) && !isAuthWorld(player.getWorld())) {
+                saveInventory(player, "survival");
+            }
+            player.teleport(getAuthSpawn());
+
+            if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
+                sendToHub(player);
+                return;
+            }
+
             final BukkitTask[] task = new BukkitTask[1];
             task[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
                 if (!player.isOnline()) {
@@ -175,23 +259,41 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                     return;
                 }
                 try {
-                    Class<?> apiClass = Class.forName("fr.xephi.authme.api.v3.AuthMeApi");
-                    Object api = apiClass.getMethod("getInstance").invoke(null);
-                    if (api == null) return;
-                    boolean authenticated = (boolean) apiClass
-                            .getMethod("isAuthenticated", Player.class).invoke(api, player);
-                    if (authenticated) {
+                    if (isAuthMeAuthenticated(player)) {
                         task[0].cancel();
                         sendToHub(player);
                     }
                 } catch (ReflectiveOperationException exception) {
                     task[0].cancel();
-                    getLogger().severe("Не удалось подключиться к AuthMe API. Игрок не будет перемещён до авторизации.");
+                    getLogger().severe("Не удалось подключиться к AuthMe API. Игрок останется в мире авторизации.");
                     getLogger().severe(exception.getMessage());
                 }
             }, 1L, 10L);
-        } else {
-            Bukkit.getScheduler().runTaskLater(this, () -> sendToHub(player), 1L);
+        }, 1L);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onUnauthenticatedTeleport(PlayerTeleportEvent event) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
+            return;
+        }
+        if (event.getTo() == null || event.getTo().getWorld() == null) {
+            return;
+        }
+        if (!isPlayerAuthenticated(event.getPlayer())
+                && !isAuthWorld(event.getTo().getWorld())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§cСначала пройди авторизацию.");
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        if (isHub(player.getWorld())) {
+            saveInventory(player, "hub");
+        } else if (!isAuthWorld(player.getWorld())) {
+            saveInventory(player, "survival");
         }
     }
 
@@ -313,14 +415,19 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         if (isNowInHub) {
-            saveInventory(player, "survival");
+            // Переход из auth не должен перезаписывать сохранённый инвентарь выживания.
+            if (!isAuthWorld(event.getFrom())) {
+                saveInventory(player, "survival");
+            }
             restoreInventory(player, "hub");
             giveSelectorCompass(player);
             player.setFoodLevel(20);
             player.setSaturation(20.0f);
         } else {
             saveInventory(player, "hub");
-            restoreInventory(player, "survival");
+            if (!isAuthWorld(player.getWorld())) {
+                restoreInventory(player, "survival");
+            }
         }
     }
 
@@ -328,6 +435,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     public void onRespawn(PlayerRespawnEvent event) {
         if (isHub(event.getPlayer().getWorld())) {
             event.setRespawnLocation(getHubSpawn());
+        } else if (isAuthWorld(event.getPlayer().getWorld())) {
+            event.setRespawnLocation(getAuthSpawn());
         }
     }
 
@@ -395,6 +504,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
+        if (isAuthWorld(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+            return;
+        }
         if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§cСтроительство в хабе доступно только администраторам.");
@@ -403,6 +516,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
+        if (isAuthWorld(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+            return;
+        }
         if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§cРазрушение блоков в хабе доступно только администраторам.");
@@ -411,6 +528,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBucketEmpty(PlayerBucketEmptyEvent event) {
+        if (isAuthWorld(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+            return;
+        }
         if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
             event.setCancelled(true);
         }
@@ -418,6 +539,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBucketFill(PlayerBucketFillEvent event) {
+        if (isAuthWorld(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+            return;
+        }
         if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
             event.setCancelled(true);
         }
@@ -467,14 +592,16 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler
     public void onPlayerDamage(EntityDamageEvent event) {
-        if (event.getEntity() instanceof Player player && isHub(player.getWorld())) {
+        if (event.getEntity() instanceof Player player
+                && (isHub(player.getWorld()) || isAuthWorld(player.getWorld()))) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onFoodChange(FoodLevelChangeEvent event) {
-        if (event.getEntity() instanceof Player player && isHub(player.getWorld())) {
+        if (event.getEntity() instanceof Player player
+                && (isHub(player.getWorld()) || isAuthWorld(player.getWorld()))) {
             event.setCancelled(true);
             player.setFoodLevel(20);
             player.setSaturation(20.0f);
@@ -483,14 +610,29 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     @EventHandler
     public void onWeatherChange(WeatherChangeEvent event) {
-        if (isHub(event.getWorld())) {
+        if (isHub(event.getWorld()) || isAuthWorld(event.getWorld())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onPlayerMove(PlayerMoveEvent event) {
-        if (!isHub(event.getPlayer().getWorld()) || event.getTo() == null) {
+        if (event.getTo() == null) {
+            return;
+        }
+
+        if (isAuthWorld(event.getPlayer().getWorld())) {
+            // Удерживаем игрока на уровне спавна в пустом мире авторизации.
+            double authY = getAuthSpawn().getY();
+            if (event.getTo().getY() < authY) {
+                Location safe = new Location(authWorld, event.getTo().getX(), authY,
+                        event.getTo().getZ(), event.getTo().getYaw(), event.getTo().getPitch());
+                event.setTo(safe);
+            }
+            return;
+        }
+
+        if (!isHub(event.getPlayer().getWorld())) {
             return;
         }
 
@@ -511,6 +653,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             }
             if (!player.hasPermission("hub.use")) {
                 player.sendMessage("§cУ тебя нет прав на использование этой команды.");
+                return true;
+            }
+            if (!isPlayerAuthenticated(player)) {
+                player.sendMessage("§cСначала пройди авторизацию.");
                 return true;
             }
             player.teleport(getHubSpawn());
