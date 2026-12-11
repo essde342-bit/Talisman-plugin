@@ -1,0 +1,17 @@
+name: MaceLimit
+version: 1.0.0
+main: ru.essde.macelimit.MaceLimitPlugin
+api-version: '1.21'
+author: essde342-bit
+description: Глобальное ограничение на создание булав на сервере
+
+commands:
+  macelimit:
+    description: Показывает и изменяет глобальный лимит булав
+    usage: /macelimit [status|set <число>|reload]
+    aliases: [maces]
+
+permissions:
+  macelimit.admin:
+    description: Управление глобальным лимитом булав
+    default: op
