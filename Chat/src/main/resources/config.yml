@@ -1,5 +1,7 @@
 chat:
   local-radius: 150.0
+  # World where public chat is disabled for non-staff players.
+  hub-world-name: "hub"
   # LuckPerms users with this permission can send and receive /adc messages.
   # Operators always receive staff chat as well.
   admin-permission: "chat.adc"
