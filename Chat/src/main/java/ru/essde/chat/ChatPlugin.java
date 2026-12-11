@@ -24,11 +24,14 @@ import java.util.UUID;
 public final class ChatPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private String adminPermission;
+    private String hubWorldName;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         adminPermission = getConfig().getString("chat.admin-permission", "chat.adc");
+        hubWorldName = getConfig().getString("chat.hub-world-name", "hub");
+        if (hubWorldName == null || hubWorldName.isBlank()) hubWorldName = "hub";
         Bukkit.getPluginManager().registerEvents(this, this);
 
         if (getCommand("adc") != null) {
@@ -67,6 +70,14 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         Bukkit.getScheduler().runTask(this, () -> {
             Player sender = Bukkit.getPlayer(senderId);
             if (sender == null || !sender.isOnline()) return;
+
+            if (sender.getWorld().getName().equalsIgnoreCase(hubWorldName)
+                    && !sender.isOp()
+                    && !sender.hasPermission("hub.chat")
+                    && !sender.hasPermission("hub.admin")) {
+                sender.sendMessage(Component.text("В хабе чат доступен только администраторам.", NamedTextColor.RED));
+                return;
+            }
 
             Component formatted = format(senderName, messageText, globalMessage);
             if (globalMessage) {
