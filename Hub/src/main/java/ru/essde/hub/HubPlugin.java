@@ -9,6 +9,8 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
+import org.bukkit.util.Vector;
+import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -55,8 +57,11 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 
 public final class HubPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private World hubWorld;
@@ -71,6 +76,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private YamlConfiguration inventoryData;
     private static final String MENU_TITLE = "§8Выбор сервера";
     private static final int COMPASS_SLOT = 4;
+    private final Map<UUID, FlightState> authFlightStates = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -248,6 +254,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             } else if (!isAuthWorld(player.getWorld())) {
                 saveInventory(player, "survival");
             }
+            authFlightStates.put(player.getUniqueId(), new FlightState(player.getAllowFlight(), player.isFlying()));
+            player.setAllowFlight(true);
+            player.setFlying(true);
+            player.setVelocity(new Vector(0, 0, 0));
             clearPlayerInventory(player);
             player.teleport(getAuthSpawn());
 
@@ -294,6 +304,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        authFlightStates.remove(player.getUniqueId());
         if (isHub(player.getWorld())) {
             saveInventory(player, "hub");
         } else if (!isAuthWorld(player.getWorld())) {
@@ -304,8 +315,23 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private void sendToHub(Player player) {
         if (!player.isOnline() || hubWorld == null || isHub(player.getWorld())) return;
         player.teleport(getHubSpawn());
+        restoreAuthFlight(player);
         giveSelectorCompass(player);
         player.sendMessage("§aАвторизация пройдена. Добро пожаловать в хаб!");
+    }
+
+    private void restoreAuthFlight(Player player) {
+        FlightState state = authFlightStates.remove(player.getUniqueId());
+        if (state == null) {
+            player.setFlying(false);
+            player.setAllowFlight(false);
+            return;
+        }
+        player.setFlying(false);
+        player.setAllowFlight(state.allowFlight());
+        if (state.flying() && state.allowFlight()) {
+            player.setFlying(true);
+        }
     }
 
     private void giveSelectorCompass(Player player) {
@@ -344,6 +370,22 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         World namedWorld = Bukkit.getWorld("world");
         if (namedWorld != null && !isHub(namedWorld)) return namedWorld;
         return Bukkit.getWorlds().stream().filter(world -> !isHub(world)).findFirst().orElse(null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onHubChat(AsyncChatEvent event) {
+        Player player = event.getPlayer();
+        if (!isHub(player.getWorld()) || player.hasPermission("hub.chat")
+                || player.hasPermission("hub.admin")) {
+            return;
+        }
+
+        event.setCancelled(true);
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (player.isOnline()) {
+                player.sendMessage("§cВ хабе чат доступен только администраторам.");
+            }
+        });
     }
 
     @EventHandler
@@ -636,12 +678,14 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         if (isAuthWorld(event.getPlayer().getWorld())) {
-            // Удерживаем игрока на уровне спавна в пустом мире авторизации.
-            double authY = getAuthSpawn().getY();
-            if (event.getTo().getY() < authY) {
-                Location safe = new Location(authWorld, event.getTo().getX(), authY,
-                        event.getTo().getZ(), event.getTo().getYaw(), event.getTo().getPitch());
-                event.setTo(safe);
+            // В пустом мире авторизации игрок стоит на месте, но может осматриваться.
+            Location from = event.getFrom();
+            Location to = event.getTo();
+            if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
+                Location fixed = new Location(authWorld, from.getX(), getAuthSpawn().getY(),
+                        from.getZ(), to.getYaw(), to.getPitch());
+                event.setTo(fixed);
+                event.getPlayer().setVelocity(new Vector(0, 0, 0));
             }
             return;
         }
@@ -766,6 +810,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
         return Collections.emptyList();
     }
+
+    private record FlightState(boolean allowFlight, boolean flying) { }
 
     private static final class VoidGenerator extends ChunkGenerator {
         @Override
