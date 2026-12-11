@@ -32,6 +32,7 @@
         <module>CustomChars</module>
         <module>Hub</module>
         <module>Dimensions</module>
+        <module>MaceLimit</module>
     </modules>
     <repositories>
         <repository>
