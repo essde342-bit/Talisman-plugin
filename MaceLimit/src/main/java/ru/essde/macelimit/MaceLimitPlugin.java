@@ -1,5 +1,6 @@
 package ru.essde.macelimit;
 
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
@@ -7,7 +8,6 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -85,7 +85,10 @@ public final class MaceLimitPlugin extends JavaPlugin implements Listener, Comma
             return;
         }
 
-        HumanEntity crafter = event.getWhoClicked();
+        if (!(event.getWhoClicked() instanceof Player crafter)) {
+            event.setCancelled(true);
+            return;
+        }
 
         if (craftedCount >= limit) {
             event.setCancelled(true);
@@ -197,10 +200,6 @@ public final class MaceLimitPlugin extends JavaPlugin implements Listener, Comma
         message = message
                 .replace("%count%", String.valueOf(craftedCount))
                 .replace("%limit%", String.valueOf(limit));
-        recipient.sendMessage(color(message));
-    }
-
-    private String color(String message) {
-        return org.bukkit.ChatColor.translateAlternateColorCodes('&', message);
+        recipient.sendMessage(ChatColor.translateAlternateColorCodes('&', message));
     }
 }
