@@ -9,7 +9,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
-import org.bukkit.util.Vector;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -57,7 +56,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -76,7 +74,6 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private YamlConfiguration inventoryData;
     private static final String MENU_TITLE = "§8Выбор сервера";
     private static final int COMPASS_SLOT = 4;
-    private final Map<UUID, FlightState> authFlightStates = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -205,12 +202,16 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         authWorld.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
         authWorld.setGameRule(GameRule.DO_MOB_SPAWNING, false);
         authWorld.setGameRule(GameRule.DO_FIRE_TICK, false);
-        authWorld.setSpawnLocation(getAuthSpawn());
         authWorld.getChunkAt(0, 0).load(true);
+        // Твёрдая точка появления: игрок больше не падает в пустоту при авторизации.
+        if (authWorld.getBlockAt(0, platformY, 0).getType().isAir()) {
+            authWorld.getBlockAt(0, platformY, 0).setType(platformMaterial, false);
+        }
+        authWorld.setSpawnLocation(getAuthSpawn());
     }
 
     private Location getAuthSpawn() {
-        return new Location(authWorld, 0.5, 65.0, 0.5, 0.0f, 0.0f);
+        return new Location(authWorld, 0.5, platformY + 1.0, 0.5, 0.0f, 0.0f);
     }
 
     private boolean isHub(World world) {
@@ -254,10 +255,6 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             } else if (!isAuthWorld(player.getWorld())) {
                 saveInventory(player, "survival");
             }
-            authFlightStates.put(player.getUniqueId(), new FlightState(player.getAllowFlight(), player.isFlying()));
-            player.setAllowFlight(true);
-            player.setFlying(true);
-            player.setVelocity(new Vector(0, 0, 0));
             clearPlayerInventory(player);
             player.teleport(getAuthSpawn());
 
@@ -304,7 +301,6 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        authFlightStates.remove(player.getUniqueId());
         if (isHub(player.getWorld())) {
             saveInventory(player, "hub");
         } else if (!isAuthWorld(player.getWorld())) {
@@ -315,23 +311,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private void sendToHub(Player player) {
         if (!player.isOnline() || hubWorld == null || isHub(player.getWorld())) return;
         player.teleport(getHubSpawn());
-        restoreAuthFlight(player);
         giveSelectorCompass(player);
         player.sendMessage("§aАвторизация пройдена. Добро пожаловать в хаб!");
-    }
-
-    private void restoreAuthFlight(Player player) {
-        FlightState state = authFlightStates.remove(player.getUniqueId());
-        if (state == null) {
-            player.setFlying(false);
-            player.setAllowFlight(false);
-            return;
-        }
-        player.setFlying(false);
-        player.setAllowFlight(state.allowFlight());
-        if (state.flying() && state.allowFlight()) {
-            player.setFlying(true);
-        }
     }
 
     private void giveSelectorCompass(Player player) {
@@ -678,14 +659,13 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         if (isAuthWorld(event.getPlayer().getWorld())) {
-            // В пустом мире авторизации игрок стоит на месте, но может осматриваться.
+            // До авторизации игрок может осматриваться, но не может уйти с единственного блока.
             Location from = event.getFrom();
             Location to = event.getTo();
-            if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
-                Location fixed = new Location(authWorld, from.getX(), getAuthSpawn().getY(),
-                        from.getZ(), to.getYaw(), to.getPitch());
-                event.setTo(fixed);
-                event.getPlayer().setVelocity(new Vector(0, 0, 0));
+            if (from.getWorld() == to.getWorld()
+                    && (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ())) {
+                event.setTo(new Location(from.getWorld(), from.getX(), from.getY(), from.getZ(),
+                        to.getYaw(), to.getPitch()));
             }
             return;
         }
@@ -810,8 +790,6 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
         return Collections.emptyList();
     }
-
-    private record FlightState(boolean allowFlight, boolean flying) { }
 
     private static final class VoidGenerator extends ChunkGenerator {
         @Override
