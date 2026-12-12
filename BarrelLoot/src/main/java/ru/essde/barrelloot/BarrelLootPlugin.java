@@ -263,11 +263,19 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
         inv.setItem(18, named(data.hologramEnabled ? Material.NAME_TAG : Material.PAPER,
                 data.hologramEnabled ? "§aГолограмма: включена" : "§cГолограмма: выключена",
                 "§7Нажми, чтобы переключить."));
-        inv.setItem(20, named(data.notifyRespawn ? Material.EMERALD : Material.REDSTONE,
+        inv.setItem(19, named(data.notifyRespawn ? Material.EMERALD : Material.REDSTONE,
                 data.notifyRespawn ? "§aОповещение о возрождении: да" : "§cОповещение о возрождении: нет",
                 "§7Объявление при обновлении лута."));
-        inv.setItem(22, named(Material.ENDER_CHEST, "§dКопировать настройки", "§7Скопировать настройки другой бочки."));
-        inv.setItem(24, named(Material.BARRIER, "§cУдалить лут-бочку", "§7Удалить настройки, не ломая блок."));
+        inv.setItem(20, named(data.notifyTake ? Material.EMERALD : Material.REDSTONE,
+                data.notifyTake ? "§aОповещение об обыске: да" : "§cОповещение об обыске: нет",
+                "§7Объявление, когда бочку полностью обыскали."));
+        inv.setItem(21, named(data.removeWhenEmpty ? Material.LIME_CONCRETE : Material.GRAY_CONCRETE,
+                data.removeWhenEmpty ? "§aУбирать пустую бочку: да" : "§cУбирать пустую бочку: нет",
+                "§7Пустой блок исчезнет до следующего обновления."));
+        inv.setItem(22, named(Material.HOPPER, "§bЛимит предметов: " + (data.maxFilledSlots <= 0 ? "без лимита" : data.maxFilledSlots),
+                "§7Нажми, чтобы переключить лимит."));
+        inv.setItem(23, named(Material.ENDER_CHEST, "§dКопировать настройки", "§7Скопировать настройки другой бочки."));
+        inv.setItem(25, named(Material.BARRIER, "§cУдалить лут-бочку", "§7Удалить настройки, не ломая блок."));
         player.openInventory(inv);
     }
 
@@ -388,13 +396,36 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
                     refreshHologram(main.data);
                     openMain(player, main.data);
                 }
-                case 20 -> {
+                case 19 -> {
                     main.data.notifyRespawn = !main.data.notifyRespawn;
                     saveData();
                     openMain(player, main.data);
                 }
-                case 22 -> openCopy(player, main.data, 0);
-                case 24 -> {
+                case 20 -> {
+                    main.data.notifyTake = !main.data.notifyTake;
+                    saveData();
+                    openMain(player, main.data);
+                }
+                case 21 -> {
+                    main.data.removeWhenEmpty = !main.data.removeWhenEmpty;
+                    saveData();
+                    openMain(player, main.data);
+                }
+                case 22 -> {
+                    int[] limits = {0, 3, 5, 9, 18, 27};
+                    int next = 0;
+                    for (int i = 0; i < limits.length; i++) {
+                        if (limits[i] == main.data.maxFilledSlots) {
+                            next = limits[(i + 1) % limits.length];
+                            break;
+                        }
+                    }
+                    main.data.maxFilledSlots = next;
+                    saveData();
+                    openMain(player, main.data);
+                }
+                case 23 -> openCopy(player, main.data, 0);
+                case 25 -> {
                     unregister(main.data);
                     player.closeInventory();
                     player.sendMessage("§aЛут-бочка удалена.");
@@ -595,6 +626,14 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
         if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return false;
         Block block = world.getBlockAt(data.x, data.y, data.z);
         if (block.getType() != Material.BARREL) block.setType(Material.BARREL, false);
+        if (block.getType() == Material.BARREL) {
+            Barrel existing = (Barrel) block.getState();
+            if (!existing.getInventory().getViewers().isEmpty()) {
+                data.nextRefill = System.currentTimeMillis() + 30000L;
+                saveData();
+                return false;
+            }
+        }
         Barrel barrel = (Barrel) block.getState();
         Inventory inventory = barrel.getInventory();
         inventory.clear();
@@ -682,7 +721,7 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
         }
         if (stand == null || !stand.isValid()) return;
         String text = data.holoText == null || data.holoText.isBlank() ? data.name : data.holoText;
-        if (data.nextRefill > 0 && !data.active) {
+        if (data.nextRefill > 0) {
             text += " §7(" + duration(Math.max(0, (data.nextRefill - System.currentTimeMillis()) / 1000L)) + ")";
         }
         stand.setCustomName(text.replace('&', '§'));
@@ -702,6 +741,7 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
             entity.setInvulnerable(true);
             entity.setPersistent(false);
             entity.setCustomNameVisible(true);
+            entity.addScoreboardTag("barrelloot_hologram");
             entity.addScoreboardTag(hologramTag(data));
         });
         holograms.put(data.name, stand);
@@ -786,6 +826,9 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
             data.notifyTake = stored.getBoolean("notify-take", false);
             data.removeWhenEmpty = stored.getBoolean("remove-when-empty", true);
             data.maxFilledSlots = stored.getInt("max-filled-slots", 0);
+            World loadedWorld = Bukkit.getWorld(world);
+            data.active = stored.getBoolean("active", loadedWorld == null
+                    || loadedWorld.getBlockAt(x, y, z).getType() == Material.BARREL);
 
             ConfigurationSection template = stored.getConfigurationSection("template");
             if (template != null) {
@@ -833,6 +876,7 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
             config.set(base + "notify-take", data.notifyTake);
             config.set(base + "remove-when-empty", data.removeWhenEmpty);
             config.set(base + "max-filled-slots", data.maxFilledSlots);
+            config.set(base + "active", data.active);
             for (int i = 0; i < SIZE; i++) {
                 if (data.template[i] != null && !data.template[i].getType().isAir()) {
                     config.set(base + "template." + i, data.template[i]);
