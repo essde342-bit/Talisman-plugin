@@ -1,0 +1,20 @@
+name: DietSystem
+version: 1.0.0
+main: ru.essde.diet.DietSystemPlugin
+api-version: '1.21'
+author: VoidSMP
+description: Tracks recent food intake and applies meat, vegetable and balanced diet effects
+commands:
+  diet:
+    description: Показать текущий рацион и его эффекты
+    usage: /diet [reload]
+    permission: dietsystem.use
+permissions:
+  dietsystem.use:
+    description: Позволяет посмотреть свой рацион
+    default: true
+  dietsystem.admin:
+    description: Позволяет перезагрузить настройки DietSystem
+    default: op
+    children:
+      dietsystem.use: true
