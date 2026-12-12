@@ -261,8 +261,12 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
                 case 10 -> openLootEditor(player, menu.data);
                 case 13 -> openTimerMenu(player, menu.data);
                 case 16 -> {
-                    fillBarrel(menu.data);
-                    player.sendMessage(msg("Содержимое бочки обновлено.", NamedTextColor.GREEN));
+                    if (menu.data.loot.isEmpty()) {
+                        player.sendMessage(msg("Сначала добавь предметы в редактор лута.", NamedTextColor.RED));
+                    } else {
+                        fillBarrel(menu.data);
+                        player.sendMessage(msg("Содержимое бочки обновлено.", NamedTextColor.GREEN));
+                    }
                     openMainMenu(player, menu.data);
                 }
                 case 22 -> {
@@ -420,8 +424,9 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
     }
 
     private void fillBarrel(BarrelData data) {
+        if (data.loot.isEmpty()) return;
         World world = Bukkit.getWorld(data.world);
-        if (world == null) return;
+        if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return;
 
         Block block = world.getBlockAt(data.x, data.y, data.z);
         if (block.getType() != Material.BARREL) {
