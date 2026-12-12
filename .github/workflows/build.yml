@@ -144,8 +144,8 @@ jobs:
       - name: Upload BarrelLoot
         uses: actions/upload-artifact@v4
         with:
-          name: BarrelLoot-1.1.0
-          path: BarrelLoot/target/BarrelLoot-1.1.0.jar
+          name: BarrelLoot-1.2.0
+          path: BarrelLoot/target/BarrelLoot-1.2.0.jar
           if-no-files-found: error
           retention-days: 30
 
