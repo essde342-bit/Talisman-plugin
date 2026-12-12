@@ -33,6 +33,7 @@
         <module>Hub</module>
         <module>Dimensions</module>
         <module>MaceLimit</module>
+        <module>DietSystem</module>
     </modules>
     <repositories>
         <repository>
