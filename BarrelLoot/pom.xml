@@ -4,7 +4,7 @@
   <parent><groupId>ru.essde</groupId><artifactId>server-plugins</artifactId><version>1.0.0</version><relativePath>../pom.xml</relativePath></parent>
   <artifactId>barrel-loot</artifactId>
   <name>BarrelLoot</name>
-  <description>Per-barrel configurable loot and automatic refill for Paper 1.21.4</description>
+  <description>Per-barrel GUI loot editor and automatic refill for Paper 1.21.4</description>
   <dependencies><dependency><groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId><version>${paper.version}</version><scope>provided</scope></dependency></dependencies>
-  <build><finalName>BarrelLoot-1.0.0</finalName><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><release>21</release></configuration></plugin></plugins></build>
+  <build><finalName>BarrelLoot-1.1.0</finalName><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><release>21</release></configuration></plugin></plugins></build>
 </project>
