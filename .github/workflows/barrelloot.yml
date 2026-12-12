@@ -1,0 +1,35 @@
+name: Build BarrelLoot
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "BarrelLoot/**"
+      - "pom.xml"
+      - ".github/workflows/barrelloot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build BarrelLoot
+        run: mvn --batch-mode --no-transfer-progress -pl BarrelLoot -am clean package
+      - name: Upload BarrelLoot
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarrelLoot-1.2.0
+          path: BarrelLoot/target/BarrelLoot-1.2.0.jar
+          if-no-files-found: error
+          retention-days: 30
