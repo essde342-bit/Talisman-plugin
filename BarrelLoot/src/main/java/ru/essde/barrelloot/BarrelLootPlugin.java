@@ -1,10 +1,7 @@
 package ru.essde.barrelloot;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import org.bukkit.World;
+import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.Barrel;
 import org.bukkit.command.Command;
@@ -12,12 +9,16 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
@@ -30,41 +31,41 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Random;
-import java.util.UUID;
+import java.util.*;
 
 public final class BarrelLootPlugin extends JavaPlugin implements Listener, CommandExecutor {
-    private static final int LOOT_SLOTS = 45;
-    private static final int DEFAULT_PERIOD_SECONDS = 3600;
-
-    private final Map<String, BarrelData> barrels = new LinkedHashMap<>();
+    private static final int SIZE = 27;
+    private static final int MAX_PERIOD = 604800;
+    private final Map<String, BarrelData> byName = new LinkedHashMap<>();
+    private final Map<String, BarrelData> byLocation = new HashMap<>();
+    private final Map<String, ArmorStand> holograms = new HashMap<>();
     private final Random random = new Random();
     private File dataFile;
 
     @Override
     public void onEnable() {
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
-            getLogger().severe("Could not create plugin data folder.");
+            getLogger().severe("Could not create BarrelLoot data directory.");
         }
         dataFile = new File(getDataFolder(), "barrels.yml");
         loadData();
-
-        Objects.requireNonNull(getCommand("barrelloot"), "barrelloot command missing").setExecutor(this);
+        Objects.requireNonNull(getCommand("barrelloot")).setExecutor(this);
         getServer().getPluginManager().registerEvents(this, this);
-        Bukkit.getScheduler().runTaskTimer(this, this::refillDueBarrels, 20L, 20L);
-        getLogger().info("BarrelLoot enabled. Loaded " + barrels.size() + " configured barrels.");
+        removeOldHolograms();
+        for (BarrelData data : byName.values()) {
+            refreshHologram(data);
+        }
+        Bukkit.getScheduler().runTaskTimer(this, this::tick, 20L, 20L);
+        getLogger().info("BarrelLoot 1.2.0 loaded: " + byName.size() + " barrels.");
     }
 
     @Override
     public void onDisable() {
         saveData();
+        for (ArmorStand stand : holograms.values()) {
+            if (stand != null && stand.isValid()) stand.remove();
+        }
+        holograms.clear();
     }
 
     @Override
@@ -74,387 +75,681 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
             return true;
         }
         if (!player.hasPermission("barrelloot.admin")) {
-            player.sendMessage(msg("Недостаточно прав.", NamedTextColor.RED));
+            player.sendMessage("§cНедостаточно прав.");
             return true;
         }
 
-        Block target = player.getTargetBlockExact(6);
-        if (target == null || target.getType() != Material.BARREL) {
-            player.sendMessage(msg("Посмотри на бочку в пределах 6 блоков и снова введи /barrelloot.", NamedTextColor.RED));
+        if (args.length == 0) {
+            Block target = player.getTargetBlockExact(6);
+            if (target == null || target.getType() != Material.BARREL) {
+                help(player);
+                return true;
+            }
+            BarrelData data = byLocation.get(key(target));
+            if (data == null) {
+                player.sendMessage("§eЭта бочка ещё не зарегистрирована. Используй §f/barrelloot create <название>");
+            } else {
+                openMain(player, data);
+            }
             return true;
         }
 
-        String key = key(target);
-        BarrelData data = barrels.get(key);
-        if (data == null) {
-            data = new BarrelData(target.getWorld().getName(), target.getX(), target.getY(), target.getZ());
-            barrels.put(key, data);
-            saveData();
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "create" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot create <название>");
+                    return true;
+                }
+                createBarrel(player, args[1]);
+            }
+            case "edit" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot edit <название>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                if (data == null) player.sendMessage("§cБочка не найдена.");
+                else openMain(player, data);
+            }
+            case "list" -> {
+                if (byName.isEmpty()) player.sendMessage("§7Зарегистрированных бочек пока нет.");
+                else {
+                    player.sendMessage("§6Бочки (" + byName.size() + "):");
+                    for (BarrelData data : byName.values()) {
+                        player.sendMessage("§e" + data.name + " §7— " + data.world + " " + data.x + " " + data.y + " " + data.z);
+                    }
+                }
+            }
+            case "remove", "delete" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot remove <название>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                if (data == null) player.sendMessage("§cБочка не найдена.");
+                else {
+                    unregister(data);
+                    player.sendMessage("§aНастройки бочки удалены. Сам блок не затронут.");
+                }
+            }
+            case "respawn" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot respawn <название>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                if (data == null) player.sendMessage("§cБочка не найдена.");
+                else if (spawnLoot(data, true)) player.sendMessage("§aЛут бочки обновлён.");
+                else player.sendMessage("§cНе удалось обновить бочку: мир или чанк не загружен.");
+            }
+            case "respawnall" -> {
+                int count = 0;
+                for (BarrelData data : byName.values()) if (spawnLoot(data, true)) count++;
+                player.sendMessage("§aОбновлено бочек: " + count);
+            }
+            case "settime" -> {
+                if (args.length < 3) {
+                    player.sendMessage("§cИспользование: /barrelloot settime <название> <секунды>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                try {
+                    int seconds = Integer.parseInt(args[2]);
+                    if (data == null) player.sendMessage("§cБочка не найдена.");
+                    else {
+                        setPeriod(data, seconds);
+                        player.sendMessage("§aИнтервал обновления: " + duration(data.periodSeconds));
+                    }
+                } catch (NumberFormatException ex) {
+                    player.sendMessage("§cУкажи число секунд. -1 отключает автообновление.");
+                }
+            }
+            case "setholo" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot setholo <название> <текст|off>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                if (data == null) {
+                    player.sendMessage("§cБочка не найдена.");
+                } else {
+                    String value = args.length > 2 ? String.join(" ", Arrays.copyOfRange(args, 2, args.length)) : "off";
+                    if (value.equalsIgnoreCase("off") || value.equalsIgnoreCase("none")) {
+                        data.hologramEnabled = false;
+                    } else {
+                        data.holoText = value.replace('&', '§');
+                        data.hologramEnabled = true;
+                    }
+                    saveData();
+                    refreshHologram(data);
+                    player.sendMessage("§aГолограмма обновлена.");
+                }
+            }
+            case "tp" -> {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /barrelloot tp <название>");
+                    return true;
+                }
+                BarrelData data = byName.get(args[1]);
+                World world = data == null ? null : Bukkit.getWorld(data.world);
+                if (data == null || world == null) player.sendMessage("§cБочка или мир не найдены.");
+                else player.teleport(new Location(world, data.x + 0.5, data.y + 1.0, data.z + 0.5));
+            }
+            case "help" -> help(player);
+            default -> help(player);
         }
-
-        openMainMenu(player, data);
         return true;
     }
 
-    // Главная панель конкретной бочки.
-    private void openMainMenu(Player player, BarrelData data) {
-        MainMenuHolder holder = new MainMenuHolder(data);
-        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Настройка бочки"));
-        holder.inventory = inventory;
-
-        inventory.setItem(10, named(Material.CHEST, "§aСодержимое бочки", List.of(
-                "§7Добавить предметы и настроить их шансы.",
-                "§eНажми, чтобы открыть редактор."
-        )));
-        inventory.setItem(13, named(Material.CLOCK, "§eИнтервал обновления", List.of(
-                "§7Сейчас: §f" + duration(data.periodSeconds),
-                "§7Выбрать готовый интервал или",
-                "§7настроить его кнопками."
-        )));
-        inventory.setItem(16, named(Material.EMERALD_BLOCK, "§aОбновить содержимое сейчас", List.of(
-                "§7Немедленно сгенерировать новый лут.",
-                "§7Следующее обновление будет по таймеру."
-        )));
-        inventory.setItem(22, named(Material.BARRIER, "§cУдалить настройки бочки", List.of(
-                "§7Отключить систему лута для этой бочки.",
-                "§7Сам блок и его текущее содержимое не удаляются."
-        )));
-
-        player.openInventory(inventory);
+    private void help(Player player) {
+        player.sendMessage("§6BarrelLoot — команды:");
+        player.sendMessage("§e/barrelloot create <название> §7— создать лут-бочку из содержимого выбранной бочки");
+        player.sendMessage("§e/barrelloot edit <название> §7— открыть редактор");
+        player.sendMessage("§e/barrelloot list §7— список бочек");
+        player.sendMessage("§e/barrelloot respawn <название> §7— обновить лут");
+        player.sendMessage("§e/barrelloot respawnall §7— обновить все бочки");
+        player.sendMessage("§e/barrelloot remove <название> §7— удалить регистрацию");
+        player.sendMessage("§e/barrelloot tp <название> §7— телепортироваться к бочке");
     }
 
-    // Редактор предметов: предметы можно копировать из инвентаря shift-кликом
-    // либо положить курсорный предмет на пустой слот.
-    private void openLootEditor(Player player, BarrelData data) {
-        LootEditorHolder holder = new LootEditorHolder(data);
-        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("Лут бочки"));
-        holder.inventory = inventory;
-
-        for (int i = 0; i < Math.min(data.loot.size(), LOOT_SLOTS); i++) {
-            inventory.setItem(i, display(data.loot.get(i)));
-        }
-
-        inventory.setItem(45, named(Material.ARROW, "§eНазад", List.of("§7Вернуться к настройкам бочки.")));
-        inventory.setItem(49, named(Material.BOOK, "§bКак добавить предмет", List.of(
-                "§7SHIFT + ЛКМ по предмету в своём инвентаре — добавить копию.",
-                "§7Или возьми предмет на курсор и нажми пустой слот сверху.",
-                "§7ЛКМ по добавленному предмету — настроить шанс.",
-                "§7Предмет из твоего инвентаря не пропадает."
-        )));
-        inventory.setItem(53, named(Material.LIME_DYE, "§aГотово", List.of("§7Изменения сохраняются автоматически.")));
-
-        player.openInventory(inventory);
-    }
-
-    private void openChanceMenu(Player player, BarrelData data, int index) {
-        if (index < 0 || index >= data.loot.size()) {
-            openLootEditor(player, data);
+    private void createBarrel(Player player, String name) {
+        Block block = player.getTargetBlockExact(6);
+        if (block == null || block.getType() != Material.BARREL) {
+            player.sendMessage("§cПосмотри на обычную бочку в пределах 6 блоков.");
             return;
         }
-
-        ChanceHolder holder = new ChanceHolder(data, index);
-        Inventory inventory = Bukkit.createInventory(holder, 27, Component.text("Шанс предмета"));
-        holder.inventory = inventory;
-
-        inventory.setItem(4, display(data.loot.get(index)));
-        inventory.setItem(10, named(Material.RED_DYE, "§c−10%", List.of("§7Уменьшить шанс на 10.")));
-        inventory.setItem(11, named(Material.REDSTONE, "§c−1%", List.of("§7Уменьшить шанс на 1.")));
-        inventory.setItem(15, named(Material.LIME_DYE, "§a+1%", List.of("§7Увеличить шанс на 1.")));
-        inventory.setItem(16, named(Material.EMERALD, "§a+10%", List.of("§7Увеличить шанс на 10.")));
-
-        inventory.setItem(19, named(Material.PAPER, "§fУстановить 25%", List.of("§7Быстрая настройка.")));
-        inventory.setItem(20, named(Material.PAPER, "§fУстановить 50%", List.of("§7Быстрая настройка.")));
-        inventory.setItem(21, named(Material.PAPER, "§fУстановить 75%", List.of("§7Быстрая настройка.")));
-        inventory.setItem(23, named(Material.PAPER, "§fУстановить 100%", List.of("§7Предмет будет выпадать всегда.")));
-        inventory.setItem(18, named(Material.ARROW, "§eНазад к луту", List.of()));
-        inventory.setItem(22, named(Material.BARRIER, "§cУдалить этот предмет", List.of("§7Убрать предмет из таблицы лута.")));
-
-        player.openInventory(inventory);
-    }
-
-    private void openTimerMenu(Player player, BarrelData data) {
-        TimerHolder holder = new TimerHolder(data);
-        Inventory inventory = Bukkit.createInventory(holder, 36, Component.text("Таймер бочки"));
-        holder.inventory = inventory;
-
-        inventory.setItem(4, named(Material.CLOCK, "§eТекущий интервал: " + duration(data.periodSeconds), List.of(
-                "§7До следующего обновления: " + remaining(data.nextRefill)
-        )));
-
-        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22};
-        int[] seconds = {60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400};
-        for (int i = 0; i < slots.length; i++) {
-            inventory.setItem(slots[i], named(Material.CLOCK, "§f" + duration(seconds[i]),
-                    List.of("§7Установить интервал обновления.")));
-        }
-
-        inventory.setItem(27, named(Material.RED_DYE, "§c−10 минут", List.of("§7Изменить текущий интервал.")));
-        inventory.setItem(28, named(Material.REDSTONE, "§c−1 минута", List.of("§7Изменить текущий интервал.")));
-        inventory.setItem(31, named(Material.ARROW, "§eНазад", List.of("§7Вернуться к настройкам бочки.")));
-        inventory.setItem(32, named(Material.LIME_DYE, "§a+1 минута", List.of("§7Изменить текущий интервал.")));
-        inventory.setItem(33, named(Material.EMERALD, "§a+10 минут", List.of("§7Изменить текущий интервал.")));
-
-        player.openInventory(inventory);
-    }
-
-    private ItemStack display(LootEntry entry) {
-        ItemStack item = entry.item.clone();
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-            lore.add("§8");
-            lore.add("§eШанс появления: §f" + entry.chance + "%");
-            item.setItemMeta(meta);
-            meta.setLore(lore);
-            item.setItemMeta(meta);
-        }
-        return item;
-    }
-
-    private ItemStack named(Material material, String name, List<String> lore) {
-        ItemStack item = new ItemStack(material);
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            meta.setLore(lore);
-            item.setItemMeta(meta);
-        }
-        return item;
-    }
-
-    private void setChance(Player player, ChanceHolder holder, int value) {
-        if (holder.index < 0 || holder.index >= holder.data.loot.size()) {
-            openLootEditor(player, holder.data);
+        if (byName.containsKey(name)) {
+            player.sendMessage("§cБочка с таким названием уже существует.");
             return;
         }
-        holder.data.loot.get(holder.index).chance = Math.max(1, Math.min(100, value));
-        saveData();
-        openChanceMenu(player, holder.data, holder.index);
-    }
-
-    private void setPeriod(Player player, BarrelData data, int seconds) {
-        data.periodSeconds = Math.max(10, Math.min(604800, seconds));
-        data.nextRefill = System.currentTimeMillis() + data.periodSeconds * 1000L;
-        saveData();
-        openTimerMenu(player, data);
-    }
-
-    @EventHandler
-    public void onInventoryClick(InventoryClickEvent event) {
-        Inventory top = event.getView().getTopInventory();
-        InventoryHolder holder = top.getHolder();
-        if (!(holder instanceof MainMenuHolder)
-                && !(holder instanceof LootEditorHolder)
-                && !(holder instanceof ChanceHolder)
-                && !(holder instanceof TimerHolder)) {
-            return;
-        }
-
-        event.setCancelled(true);
-        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() == null) {
-            return;
-        }
-
-        if (holder instanceof MainMenuHolder menu) {
-            if (event.getClickedInventory() != top) return;
-            switch (event.getRawSlot()) {
-                case 10 -> openLootEditor(player, menu.data);
-                case 13 -> openTimerMenu(player, menu.data);
-                case 16 -> {
-                    if (menu.data.loot.isEmpty()) {
-                        player.sendMessage(msg("Сначала добавь предметы в редактор лута.", NamedTextColor.RED));
-                    } else {
-                        fillBarrel(menu.data);
-                        player.sendMessage(msg("Содержимое бочки обновлено.", NamedTextColor.GREEN));
-                    }
-                    openMainMenu(player, menu.data);
-                }
-                case 22 -> {
-                    barrels.remove(key(menu.data));
-                    saveData();
-                    player.closeInventory();
-                    player.sendMessage(msg("Настройки бочки удалены. Сам блок не затронут.", NamedTextColor.GREEN));
-                }
-                default -> { }
-            }
-            return;
-        }
-
-        if (holder instanceof LootEditorHolder editor) {
-            if (event.getClickedInventory() == top) {
-                int slot = event.getRawSlot();
-                if (slot == 45) {
-                    openMainMenu(player, editor.data);
-                    return;
-                }
-                if (slot == 53) {
-                    player.closeInventory();
-                    player.sendMessage(msg("Редактор закрыт. Все изменения сохранены.", NamedTextColor.GREEN));
-                    return;
-                }
-                if (slot < 0 || slot >= LOOT_SLOTS) return;
-
-                if (slot < editor.data.loot.size()) {
-                    openChanceMenu(player, editor.data, slot);
-                } else {
-                    ItemStack cursor = event.getCursor();
-                    if (cursor != null && !cursor.getType().isAir()) {
-                        if (editor.data.loot.size() >= LOOT_SLOTS) {
-                            player.sendMessage(msg("Достигнут лимит в 45 предметов.", NamedTextColor.RED));
-                            return;
-                        }
-                        editor.data.loot.add(new LootEntry(cursor.clone(), 100));
-                        saveData();
-                        openLootEditor(player, editor.data);
-                    }
-                }
-            } else if (event.getClickedInventory() == player.getInventory() && event.isShiftClick()) {
-                ItemStack selected = event.getCurrentItem();
-                if (selected == null || selected.getType().isAir()) return;
-                if (editor.data.loot.size() >= LOOT_SLOTS) {
-                    player.sendMessage(msg("Достигнут лимит в 45 предметов.", NamedTextColor.RED));
-                    return;
-                }
-                editor.data.loot.add(new LootEntry(selected.clone(), 100));
-                saveData();
-                openLootEditor(player, editor.data);
-            }
-            return;
-        }
-
-        if (holder instanceof ChanceHolder chance) {
-            if (event.getClickedInventory() != top) return;
-            switch (event.getRawSlot()) {
-                case 10 -> setChance(player, chance, chance.data.loot.get(chance.index).chance - 10);
-                case 11 -> setChance(player, chance, chance.data.loot.get(chance.index).chance - 1);
-                case 15 -> setChance(player, chance, chance.data.loot.get(chance.index).chance + 1);
-                case 16 -> setChance(player, chance, chance.data.loot.get(chance.index).chance + 10);
-                case 18 -> openLootEditor(player, chance.data);
-                case 19 -> setChance(player, chance, 25);
-                case 20 -> setChance(player, chance, 50);
-                case 21 -> setChance(player, chance, 75);
-                case 22 -> {
-                    if (chance.index >= 0 && chance.index < chance.data.loot.size()) {
-                        chance.data.loot.remove(chance.index);
-                        saveData();
-                    }
-                    openLootEditor(player, chance.data);
-                }
-                case 23 -> setChance(player, chance, 100);
-                default -> { }
-            }
-            return;
-        }
-
-        if (holder instanceof TimerHolder timer) {
-            if (event.getClickedInventory() != top) return;
-            int slot = event.getRawSlot();
-            int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22};
-            int[] seconds = {60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400};
-            for (int i = 0; i < slots.length; i++) {
-                if (slot == slots[i]) {
-                    setPeriod(player, timer.data, seconds[i]);
-                    return;
-                }
-            }
-            switch (slot) {
-                case 27 -> setPeriod(player, timer.data, timer.data.periodSeconds - 600);
-                case 28 -> setPeriod(player, timer.data, timer.data.periodSeconds - 60);
-                case 31 -> openMainMenu(player, timer.data);
-                case 32 -> setPeriod(player, timer.data, timer.data.periodSeconds + 60);
-                case 33 -> setPeriod(player, timer.data, timer.data.periodSeconds + 600);
-                default -> { }
-            }
-        }
-    }
-
-    @EventHandler
-    public void onInventoryDrag(InventoryDragEvent event) {
-        InventoryHolder holder = event.getView().getTopInventory().getHolder();
-        if (!(holder instanceof MainMenuHolder)
-                && !(holder instanceof LootEditorHolder)
-                && !(holder instanceof ChanceHolder)
-                && !(holder instanceof TimerHolder)) {
-            return;
-        }
-        for (int rawSlot : event.getRawSlots()) {
-            if (rawSlot < event.getView().getTopInventory().getSize()) {
-                event.setCancelled(true);
-                return;
-            }
-        }
-    }
-
-    @EventHandler
-    public void onBarrelUse(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
-        Block block = event.getClickedBlock();
-        if (block.getType() != Material.BARREL) return;
-        BarrelData data = barrels.get(key(block));
-        if (data != null) refillIfDue(data);
-    }
-
-    @EventHandler
-    public void onChunkLoad(ChunkLoadEvent event) {
-        for (BarrelData data : new ArrayList<>(barrels.values())) {
-            if (!data.world.equals(event.getWorld().getName())) continue;
-            if ((data.x >> 4) == event.getChunk().getX() && (data.z >> 4) == event.getChunk().getZ()) {
-                refillIfDue(data);
-            }
-        }
-    }
-
-    @EventHandler
-    public void onBreak(BlockBreakEvent event) {
-        if (event.getBlock().getType() != Material.BARREL) return;
-        if (barrels.remove(key(event.getBlock())) != null) saveData();
-    }
-
-    private void refillDueBarrels() {
-        for (BarrelData data : new ArrayList<>(barrels.values())) {
-            refillIfDue(data);
-        }
-    }
-
-    private void refillIfDue(BarrelData data) {
-        if (data.loot.isEmpty()) return;
-        if (data.nextRefill <= 0 || System.currentTimeMillis() >= data.nextRefill) {
-            fillBarrel(data);
-        }
-    }
-
-    private void fillBarrel(BarrelData data) {
-        if (data.loot.isEmpty()) return;
-        World world = Bukkit.getWorld(data.world);
-        if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return;
-
-        Block block = world.getBlockAt(data.x, data.y, data.z);
-        if (block.getType() != Material.BARREL) {
-            barrels.remove(key(data));
-            saveData();
+        if (byLocation.containsKey(key(block))) {
+            player.sendMessage("§cЭта бочка уже зарегистрирована.");
             return;
         }
 
         Barrel barrel = (Barrel) block.getState();
         Inventory inventory = barrel.getInventory();
+        if (isEmpty(inventory)) {
+            player.sendMessage("§cСначала положи предметы в бочку — они станут шаблоном лута.");
+            return;
+        }
+
+        BarrelData data = new BarrelData(name, block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
+        for (int i = 0; i < SIZE; i++) {
+            ItemStack item = inventory.getItem(i);
+            if (item != null && !item.getType().isAir()) {
+                data.template[i] = item.clone();
+                data.chances[i] = 100;
+            }
+        }
+        data.holoText = name;
+        byName.put(name, data);
+        byLocation.put(key(data), data);
+        spawnLoot(data, false);
+        saveData();
+        refreshHologram(data);
+        player.sendMessage("§aЛут-бочка §f" + name + " §aсоздана. Настрой её в меню.");
+        openMain(player, data);
+    }
+
+    private void openMain(Player player, BarrelData data) {
+        MainHolder holder = new MainHolder(data);
+        Inventory inv = Bukkit.createInventory(holder, 27, Component.text("LootChest: " + data.name));
+        holder.inventory = inv;
+        inv.setItem(10, named(Material.CHEST, "§aСодержимое", "§7Редактировать шаблон предметов."));
+        inv.setItem(12, named(Material.DIAMOND, "§bШансы предметов", "§7Настроить вероятность каждого слота."));
+        inv.setItem(14, named(Material.CLOCK, "§eВремя обновления", "§7Сейчас: §f" + duration(data.periodSeconds)));
+        inv.setItem(16, named(Material.BLAZE_POWDER, "§6Эффекты частиц", "§7Сейчас: §f" + data.particle));
+        inv.setItem(18, named(data.hologramEnabled ? Material.NAME_TAG : Material.PAPER,
+                data.hologramEnabled ? "§aГолограмма: включена" : "§cГолограмма: выключена",
+                "§7Нажми, чтобы переключить."));
+        inv.setItem(20, named(data.notifyRespawn ? Material.EMERALD : Material.REDSTONE,
+                data.notifyRespawn ? "§aОповещение о возрождении: да" : "§cОповещение о возрождении: нет",
+                "§7Объявление при обновлении лута."));
+        inv.setItem(22, named(Material.ENDER_CHEST, "§dКопировать настройки", "§7Скопировать настройки другой бочки."));
+        inv.setItem(24, named(Material.BARRIER, "§cУдалить лут-бочку", "§7Удалить настройки, не ломая блок."));
+        player.openInventory(inv);
+    }
+
+    private void openEditor(Player player, BarrelData data) {
+        EditorHolder holder = new EditorHolder(data);
+        Inventory inv = Bukkit.createInventory(holder, SIZE, Component.text("Лут: " + data.name));
+        holder.inventory = inv;
+        for (int i = 0; i < SIZE; i++) {
+            if (data.template[i] != null) inv.setItem(i, data.template[i].clone());
+        }
+        player.openInventory(inv);
+    }
+
+    private void openChances(Player player, BarrelData data) {
+        ChanceHolder holder = new ChanceHolder(data);
+        Inventory inv = Bukkit.createInventory(holder, SIZE, Component.text("Шансы: " + data.name));
+        holder.inventory = inv;
+        for (int i = 0; i < SIZE; i++) {
+            ItemStack source = data.template[i];
+            if (source == null || source.getType().isAir()) continue;
+            ItemStack display = source.clone();
+            ItemMeta meta = display.getItemMeta();
+            List<String> lore = meta.hasLore() && meta.getLore() != null ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+            lore.add("§8 ");
+            lore.add("§eШанс выпадения: §f" + data.chances[i] + "%");
+            lore.add("§7ЛКМ +1% · ПКМ -1%");
+            lore.add("§7Shift+ЛКМ +10% · Shift+ПКМ -10%");
+            lore.add("§7Колесо мыши — 50%");
+            meta.setLore(lore);
+            display.setItemMeta(meta);
+            inv.setItem(i, display);
+        }
+        player.openInventory(inv);
+    }
+
+    private void openTime(Player player, BarrelData data) {
+        TimeHolder holder = new TimeHolder(data);
+        Inventory inv = Bukkit.createInventory(holder, 36, Component.text("Таймер: " + data.name));
+        holder.inventory = inv;
+        inv.setItem(4, named(Material.CLOCK, "§e" + duration(data.periodSeconds),
+                data.periodSeconds < 0 ? "§cАвтообновление выключено" : "§7Отсчёт до следующего обновления."));
+        inv.setItem(10, named(Material.RED_DYE, "§c-1 день", "§7ЛКМ уменьшает интервал."));
+        inv.setItem(11, named(Material.LIME_DYE, "§a+1 день", "§7Увеличить интервал."));
+        inv.setItem(12, named(Material.REDSTONE, "§c-1 час", "§7Уменьшить интервал."));
+        inv.setItem(13, named(Material.EMERALD, "§a+1 час", "§7Увеличить интервал."));
+        inv.setItem(14, named(Material.RED_DYE, "§c-10 минут", "§7Уменьшить интервал."));
+        inv.setItem(15, named(Material.REDSTONE, "§c-1 минута", "§7Уменьшить интервал."));
+        inv.setItem(16, named(Material.LIME_DYE, "§a+1 минута", "§7Увеличить интервал."));
+        inv.setItem(17, named(Material.EMERALD, "§a+10 минут", "§7Увеличить интервал."));
+        inv.setItem(22, named(data.periodSeconds < 0 ? Material.LIME_CONCRETE : Material.BARRIER,
+                data.periodSeconds < 0 ? "§aВключить автообновление" : "§cВыключить автообновление",
+                "§7Нажми для переключения."));
+        inv.setItem(31, named(Material.ARROW, "§eНазад", "§7Вернуться в главное меню."));
+        player.openInventory(inv);
+    }
+
+    private void openParticles(Player player, BarrelData data) {
+        ParticleHolder holder = new ParticleHolder(data);
+        Inventory inv = Bukkit.createInventory(holder, 27, Component.text("Частицы: " + data.name));
+        holder.inventory = inv;
+        String[] names = {"NONE", "FLAME", "SOUL", "END_ROD", "PORTAL", "CRIT", "CLOUD", "HAPPY_VILLAGER", "HEART"};
+        Material[] icons = {Material.BARRIER, Material.BLAZE_POWDER, Material.SOUL_TORCH, Material.END_ROD,
+                Material.ENDER_EYE, Material.IRON_SWORD, Material.WHITE_DYE, Material.EMERALD, Material.RED_DYE};
+        for (int i = 0; i < names.length; i++) {
+            inv.setItem(i + 9, named(icons[i], (data.particle.equals(names[i]) ? "§a✓ " : "§f") + names[i],
+                    "§7Выбрать этот эффект."));
+        }
+        inv.setItem(22, named(Material.ARROW, "§eНазад", "§7Вернуться в главное меню."));
+        player.openInventory(inv);
+    }
+
+    private void openCopy(Player player, BarrelData target, int page) {
+        CopyHolder holder = new CopyHolder(target, page);
+        Inventory inv = Bukkit.createInventory(holder, 54, Component.text("Копировать настройки"));
+        holder.inventory = inv;
+        List<BarrelData> others = byName.values().stream()
+                .filter(d -> !d.name.equals(target.name))
+                .sorted(Comparator.comparing(d -> d.name.toLowerCase(Locale.ROOT)))
+                .toList();
+        int start = page * 45;
+        for (int i = 0; i < 45 && start + i < others.size(); i++) {
+            BarrelData other = others.get(start + i);
+            inv.setItem(i, named(Material.BARREL, "§e" + other.name,
+                    "§7Интервал: §f" + duration(other.periodSeconds),
+                    "§7Частицы: §f" + other.particle,
+                    "§7Нажми, чтобы скопировать настройки."));
+        }
+        if (page > 0) inv.setItem(45, named(Material.ARROW, "§eПредыдущая страница"));
+        inv.setItem(49, named(Material.BARRIER, "§cНазад"));
+        if (start + 45 < others.size()) inv.setItem(53, named(Material.ARROW, "§eСледующая страница"));
+        player.openInventory(inv);
+    }
+
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
+        Inventory top = event.getView().getTopInventory();
+        InventoryHolder rawHolder = top.getHolder();
+        if (!(rawHolder instanceof MenuHolder holder)) return;
+
+        if (holder instanceof EditorHolder) {
+            // This is the actual editable template inventory; ordinary item movement is intentional.
+            return;
+        }
+
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != top) return;
+        int slot = event.getRawSlot();
+
+        if (holder instanceof MainHolder main) {
+            switch (slot) {
+                case 10 -> openEditor(player, main.data);
+                case 12 -> openChances(player, main.data);
+                case 14 -> openTime(player, main.data);
+                case 16 -> openParticles(player, main.data);
+                case 18 -> {
+                    main.data.hologramEnabled = !main.data.hologramEnabled;
+                    saveData();
+                    refreshHologram(main.data);
+                    openMain(player, main.data);
+                }
+                case 20 -> {
+                    main.data.notifyRespawn = !main.data.notifyRespawn;
+                    saveData();
+                    openMain(player, main.data);
+                }
+                case 22 -> openCopy(player, main.data, 0);
+                case 24 -> {
+                    unregister(main.data);
+                    player.closeInventory();
+                    player.sendMessage("§aЛут-бочка удалена.");
+                }
+                default -> { }
+            }
+            return;
+        }
+
+        if (holder instanceof ChanceHolder chance) {
+            if (slot < 0 || slot >= SIZE || chance.data.template[slot] == null) return;
+            int value = chance.data.chances[slot];
+            switch (event.getClick()) {
+                case LEFT -> value += 1;
+                case RIGHT -> value -= 1;
+                case SHIFT_LEFT -> value += 10;
+                case SHIFT_RIGHT -> value -= 10;
+                case MIDDLE -> value = 50;
+                default -> { return; }
+            }
+            chance.data.chances[slot] = Math.max(1, Math.min(100, value));
+            saveData();
+            openChances(player, chance.data);
+            return;
+        }
+
+        if (holder instanceof TimeHolder timer) {
+            int delta = switch (slot) {
+                case 10 -> -86400;
+                case 11 -> 86400;
+                case 12 -> -3600;
+                case 13 -> 3600;
+                case 14 -> -600;
+                case 15 -> -60;
+                case 16 -> 60;
+                case 17 -> 600;
+                default -> 0;
+            };
+            if (slot == 22) {
+                setPeriod(timer.data, timer.data.periodSeconds < 0 ? 3600 : -1);
+                openTime(player, timer.data);
+            } else if (slot == 31) {
+                openMain(player, timer.data);
+            } else if (delta != 0) {
+                int current = timer.data.periodSeconds < 0 ? 3600 : timer.data.periodSeconds;
+                setPeriod(timer.data, current + delta);
+                openTime(player, timer.data);
+            }
+            return;
+        }
+
+        if (holder instanceof ParticleHolder particles) {
+            if (slot == 22) {
+                openMain(player, particles.data);
+                return;
+            }
+            String[] names = {"NONE", "FLAME", "SOUL", "END_ROD", "PORTAL", "CRIT", "CLOUD", "HAPPY_VILLAGER", "HEART"};
+            int index = slot - 9;
+            if (index >= 0 && index < names.length) {
+                particles.data.particle = names[index];
+                saveData();
+                openParticles(player, particles.data);
+            }
+            return;
+        }
+
+        if (holder instanceof CopyHolder copy) {
+            if (slot == 49) {
+                openMain(player, copy.data);
+                return;
+            }
+            if (slot == 45 && copy.page > 0) {
+                openCopy(player, copy.data, copy.page - 1);
+                return;
+            }
+            if (slot == 53) {
+                openCopy(player, copy.data, copy.page + 1);
+                return;
+            }
+            if (slot >= 0 && slot < 45) {
+                List<BarrelData> others = byName.values().stream()
+                        .filter(d -> !d.name.equals(copy.data.name))
+                        .sorted(Comparator.comparing(d -> d.name.toLowerCase(Locale.ROOT)))
+                        .toList();
+                int index = copy.page * 45 + slot;
+                if (index < others.size()) {
+                    copySettings(others.get(index), copy.data);
+                    player.sendMessage("§aНастройки скопированы из §f" + others.get(index).name);
+                    openMain(player, copy.data);
+                }
+            }
+        }
+    }
+
+    @EventHandler
+    public void onEditorClose(InventoryCloseEvent event) {
+        InventoryHolder rawHolder = event.getInventory().getHolder();
+        if (!(rawHolder instanceof EditorHolder editor)) return;
+        for (int i = 0; i < SIZE; i++) {
+            ItemStack item = event.getInventory().getItem(i);
+            editor.data.template[i] = item == null || item.getType().isAir() ? null : item.clone();
+            if (editor.data.template[i] == null) editor.data.chances[i] = 0;
+            else if (editor.data.chances[i] <= 0) editor.data.chances[i] = 100;
+        }
+        saveData();
+        Player player = (Player) event.getPlayer();
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == null) {
+                openMain(player, editor.data);
+            }
+        });
+    }
+
+    @EventHandler
+    public void onMenuDrag(InventoryDragEvent event) {
+        InventoryHolder holder = event.getView().getTopInventory().getHolder();
+        if (holder instanceof MenuHolder && !(holder instanceof EditorHolder)) event.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onBarrelOpen(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        Block block = event.getClickedBlock();
+        if (block.getType() != Material.BARREL) return;
+        BarrelData data = byLocation.get(key(block));
+        if (data == null) return;
+        if (!data.active) {
+            event.setCancelled(true);
+            long remaining = Math.max(0, (data.nextRefill - System.currentTimeMillis()) / 1000L);
+            event.getPlayer().sendMessage("§eЭта бочка ещё восстанавливается: §f" + duration(remaining));
+        }
+    }
+
+    @EventHandler
+    public void onBarrelClose(InventoryCloseEvent event) {
+        InventoryHolder rawHolder = event.getInventory().getHolder();
+        if (!(rawHolder instanceof Barrel barrel)) return;
+        Block block = barrel.getBlock();
+        BarrelData data = byLocation.get(key(block));
+        if (data == null) return;
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!block.getChunk().isLoaded() || block.getType() != Material.BARREL) return;
+            Barrel current = (Barrel) block.getState();
+            if (!current.getInventory().getViewers().isEmpty()) return;
+            if (isEmpty(current.getInventory())) {
+                if (data.removeWhenEmpty) block.setType(Material.AIR, false);
+                data.active = false;
+                if (data.notifyTake) broadcast("§6Лут-бочка §e" + data.name + " §6была полностью обыскана.");
+                saveData();
+                refreshHologram(data);
+            }
+        });
+    }
+
+    @EventHandler
+    public void onBarrelBreak(BlockBreakEvent event) {
+        BarrelData data = byLocation.get(key(event.getBlock()));
+        if (data == null) return;
+        if (!event.getPlayer().hasPermission("barrelloot.admin")) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§cЭту лут-бочку нельзя сломать.");
+            return;
+        }
+        unregister(data);
+    }
+
+    @EventHandler
+    public void onExplosion(EntityExplodeEvent event) {
+        event.blockList().removeIf(block -> byLocation.containsKey(key(block)));
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        for (BarrelData data : byName.values()) {
+            if (!data.world.equals(event.getWorld().getName())) continue;
+            if ((data.x >> 4) == event.getChunk().getX() && (data.z >> 4) == event.getChunk().getZ()) {
+                if (data.nextRefill > 0 && System.currentTimeMillis() >= data.nextRefill) {
+                    Bukkit.getScheduler().runTask(this, () -> spawnLoot(data, true));
+                }
+                refreshHologram(data);
+            }
+        }
+    }
+
+    private void tick() {
+        long now = System.currentTimeMillis();
+        for (BarrelData data : byName.values()) {
+            World world = Bukkit.getWorld(data.world);
+            if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) continue;
+            if (data.nextRefill > 0 && now >= data.nextRefill) spawnLoot(data, true);
+            tickParticle(data, world);
+            tickHologram(data, world);
+        }
+    }
+
+    private boolean spawnLoot(BarrelData data, boolean announce) {
+        World world = Bukkit.getWorld(data.world);
+        if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return false;
+        Block block = world.getBlockAt(data.x, data.y, data.z);
+        if (block.getType() != Material.BARREL) block.setType(Material.BARREL, false);
+        Barrel barrel = (Barrel) block.getState();
+        Inventory inventory = barrel.getInventory();
         inventory.clear();
 
-        List<ItemStack> rolled = new ArrayList<>();
-        for (LootEntry entry : data.loot) {
-            if (random.nextInt(100) < entry.chance) {
-                rolled.add(entry.item.clone());
+        int filled = 0;
+        List<Integer> candidates = new ArrayList<>();
+        for (int i = 0; i < SIZE; i++) {
+            ItemStack item = data.template[i];
+            if (item == null || item.getType().isAir()) continue;
+            if (random.nextInt(100) < Math.max(0, Math.min(100, data.chances[i]))) {
+                inventory.setItem(i, item.clone());
+                candidates.add(i);
+                filled++;
             }
         }
-        Collections.shuffle(rolled, random);
-        for (ItemStack item : rolled) {
-            Map<Integer, ItemStack> leftovers = inventory.addItem(item);
-            for (ItemStack extra : leftovers.values()) {
-                world.dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), extra);
-            }
+        if (data.maxFilledSlots > 0 && filled > data.maxFilledSlots) {
+            Collections.shuffle(candidates, random);
+            for (int i = data.maxFilledSlots; i < candidates.size(); i++) inventory.setItem(candidates.get(i), null);
         }
 
-        data.nextRefill = System.currentTimeMillis() + data.periodSeconds * 1000L;
+        data.active = true;
+        data.nextRefill = data.periodSeconds < 0 ? 0L : System.currentTimeMillis() + data.periodSeconds * 1000L;
         saveData();
+        refreshHologram(data);
+        if (announce && data.notifyRespawn) broadcast("§6Лут-бочка §e" + data.name + " §6обновилась!");
+        return true;
+    }
+
+    private void setPeriod(BarrelData data, int seconds) {
+        if (seconds < 0) {
+            data.periodSeconds = -1;
+            data.nextRefill = 0;
+        } else {
+            data.periodSeconds = Math.max(60, Math.min(MAX_PERIOD, seconds));
+            data.nextRefill = System.currentTimeMillis() + data.periodSeconds * 1000L;
+        }
+        saveData();
+        refreshHologram(data);
+    }
+
+    private void copySettings(BarrelData source, BarrelData target) {
+        for (int i = 0; i < SIZE; i++) {
+            target.template[i] = source.template[i] == null ? null : source.template[i].clone();
+            target.chances[i] = source.chances[i];
+        }
+        target.periodSeconds = source.periodSeconds;
+        target.particle = source.particle;
+        target.hologramEnabled = source.hologramEnabled;
+        target.holoText = source.holoText;
+        target.notifyRespawn = source.notifyRespawn;
+        target.notifyTake = source.notifyTake;
+        target.removeWhenEmpty = source.removeWhenEmpty;
+        target.maxFilledSlots = source.maxFilledSlots;
+        target.nextRefill = target.periodSeconds < 0 ? 0 : System.currentTimeMillis() + target.periodSeconds * 1000L;
+        saveData();
+        refreshHologram(target);
+    }
+
+    private void unregister(BarrelData data) {
+        byName.remove(data.name);
+        byLocation.remove(key(data));
+        ArmorStand stand = holograms.remove(data.name);
+        if (stand != null && stand.isValid()) stand.remove();
+        saveData();
+    }
+
+    private void tickParticle(BarrelData data, World world) {
+        if ("NONE".equalsIgnoreCase(data.particle)) return;
+        Particle particle;
+        try {
+            particle = Particle.valueOf(data.particle);
+        } catch (IllegalArgumentException ex) {
+            particle = Particle.FLAME;
+        }
+        world.spawnParticle(particle, new Location(world, data.x + 0.5, data.y + 1.05, data.z + 0.5),
+                3, 0.28, 0.25, 0.28, 0.01);
+    }
+
+    private void tickHologram(BarrelData data, World world) {
+        if (!data.hologramEnabled) return;
+        ArmorStand stand = holograms.get(data.name);
+        if (stand == null || !stand.isValid()) {
+            refreshHologram(data);
+            stand = holograms.get(data.name);
+        }
+        if (stand == null || !stand.isValid()) return;
+        String text = data.holoText == null || data.holoText.isBlank() ? data.name : data.holoText;
+        if (data.nextRefill > 0 && !data.active) {
+            text += " §7(" + duration(Math.max(0, (data.nextRefill - System.currentTimeMillis()) / 1000L)) + ")";
+        }
+        stand.setCustomName(text.replace('&', '§'));
+    }
+
+    private void refreshHologram(BarrelData data) {
+        ArmorStand old = holograms.remove(data.name);
+        if (old != null && old.isValid()) old.remove();
+        if (!data.hologramEnabled) return;
+        World world = Bukkit.getWorld(data.world);
+        if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return;
+        Location location = new Location(world, data.x + 0.5, data.y + 1.25, data.z + 0.5);
+        ArmorStand stand = world.spawn(location, ArmorStand.class, entity -> {
+            entity.setInvisible(true);
+            entity.setMarker(true);
+            entity.setGravity(false);
+            entity.setInvulnerable(true);
+            entity.setPersistent(false);
+            entity.setCustomNameVisible(true);
+            entity.addScoreboardTag(hologramTag(data));
+        });
+        holograms.put(data.name, stand);
+        tickHologram(data, world);
+    }
+
+    private void removeOldHolograms() {
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
+                if (entity.getScoreboardTags().contains("barrelloot_hologram")) entity.remove();
+            }
+        }
+    }
+
+    private String hologramTag(BarrelData data) {
+        return "barrelloot_holo_" + UUID.nameUUIDFromBytes(key(data).getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+    }
+
+    private void broadcast(String message) {
+        for (Player player : Bukkit.getOnlinePlayers()) player.sendMessage(message);
+    }
+
+    private boolean isEmpty(Inventory inventory) {
+        for (ItemStack item : inventory.getContents()) {
+            if (item != null && !item.getType().isAir()) return false;
+        }
+        return true;
+    }
+
+    private ItemStack named(Material material, String name, String... loreLines) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(name);
+        if (loreLines.length > 0) meta.setLore(Arrays.asList(loreLines));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private String duration(long seconds) {
+        if (seconds < 0) return "выключено";
+        long days = seconds / 86400;
+        long hours = (seconds % 86400) / 3600;
+        long minutes = (seconds % 3600) / 60;
+        long secs = seconds % 60;
+        if (days > 0) return days + " д " + hours + " ч " + minutes + " мин";
+        if (hours > 0) return hours + " ч " + minutes + " мин";
+        if (minutes > 0) return minutes + " мин " + secs + " сек";
+        return secs + " сек";
     }
 
     private String key(Block block) {
@@ -463,25 +758,6 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
 
     private String key(BarrelData data) {
         return data.world + ":" + data.x + ":" + data.y + ":" + data.z;
-    }
-
-    private String duration(long seconds) {
-        long hours = seconds / 3600;
-        long minutes = (seconds % 3600) / 60;
-        long remaining = seconds % 60;
-        if (hours > 0) return hours + " ч " + minutes + " мин";
-        if (minutes > 0) return minutes + " мин " + remaining + " сек";
-        return remaining + " сек";
-    }
-
-    private String remaining(long timestamp) {
-        if (timestamp <= 0) return "§aожидает первого заполнения";
-        long seconds = Math.max(0, (timestamp - System.currentTimeMillis()) / 1000L);
-        return duration(seconds);
-    }
-
-    private Component msg(String text, NamedTextColor color) {
-        return Component.text(text, color);
     }
 
     private void loadData() {
@@ -493,127 +769,124 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
         for (String id : section.getKeys(false)) {
             ConfigurationSection stored = section.getConfigurationSection(id);
             if (stored == null) continue;
+            String world = stored.getString("world", "world");
+            int x = stored.getInt("x");
+            int y = stored.getInt("y");
+            int z = stored.getInt("z");
+            String name = stored.getString("name", "legacy_" + id.substring(0, Math.min(8, id.length())));
+            if (byName.containsKey(name)) name = name + "_" + byName.size();
 
-            BarrelData data = new BarrelData(
-                    stored.getString("world", "world"),
-                    stored.getInt("x"),
-                    stored.getInt("y"),
-                    stored.getInt("z")
-            );
-            data.periodSeconds = Math.max(10, Math.min(604800, stored.getInt("period", DEFAULT_PERIOD_SECONDS)));
+            BarrelData data = new BarrelData(name, world, x, y, z);
+            data.periodSeconds = stored.getInt("period", 3600);
             data.nextRefill = stored.getLong("next-refill", 0L);
+            data.particle = stored.getString("particle", "FLAME");
+            data.hologramEnabled = stored.getBoolean("hologram-enabled", true);
+            data.holoText = stored.getString("holo", name);
+            data.notifyRespawn = stored.getBoolean("notify-respawn", false);
+            data.notifyTake = stored.getBoolean("notify-take", false);
+            data.removeWhenEmpty = stored.getBoolean("remove-when-empty", true);
+            data.maxFilledSlots = stored.getInt("max-filled-slots", 0);
 
-            for (Object object : stored.getList("loot", Collections.emptyList())) {
-                if (!(object instanceof Map<?, ?> map)) continue;
-                Object itemObject = map.get("item");
-                int chance = map.get("chance") instanceof Number number ? number.intValue() : 100;
-                if (itemObject instanceof ItemStack item && !item.getType().isAir()) {
-                    data.loot.add(new LootEntry(item, Math.max(1, Math.min(100, chance))));
+            ConfigurationSection template = stored.getConfigurationSection("template");
+            if (template != null) {
+                for (int i = 0; i < SIZE; i++) {
+                    data.template[i] = template.getItemStack(String.valueOf(i));
+                    data.chances[i] = stored.getInt("chance." + i, data.template[i] == null ? 0 : 100);
+                }
+            } else {
+                List<?> oldLoot = stored.getList("loot", Collections.emptyList());
+                int slot = 0;
+                for (Object object : oldLoot) {
+                    if (slot >= SIZE) break;
+                    if (!(object instanceof Map<?, ?> map)) continue;
+                    Object itemObject = map.get("item");
+                    int chance = map.get("chance") instanceof Number number ? number.intValue() : 100;
+                    if (itemObject instanceof ItemStack item && !item.getType().isAir()) {
+                        data.template[slot] = item.clone();
+                        data.chances[slot] = Math.max(1, Math.min(100, chance));
+                        slot++;
+                    }
                 }
             }
-            barrels.put(key(data), data);
+            byName.put(name, data);
+            byLocation.put(key(data), data);
         }
     }
 
     private void saveData() {
+        if (dataFile == null) return;
         YamlConfiguration config = new YamlConfiguration();
-        for (BarrelData data : barrels.values()) {
+        for (BarrelData data : byName.values()) {
             String id = UUID.nameUUIDFromBytes(key(data).getBytes(StandardCharsets.UTF_8)).toString();
             String base = "barrels." + id + ".";
+            config.set(base + "name", data.name);
             config.set(base + "world", data.world);
             config.set(base + "x", data.x);
             config.set(base + "y", data.y);
             config.set(base + "z", data.z);
             config.set(base + "period", data.periodSeconds);
             config.set(base + "next-refill", data.nextRefill);
-
-            List<Map<String, Object>> loot = new ArrayList<>();
-            for (LootEntry entry : data.loot) {
-                Map<String, Object> row = new HashMap<>();
-                row.put("item", entry.item);
-                row.put("chance", entry.chance);
-                loot.add(row);
+            config.set(base + "particle", data.particle);
+            config.set(base + "hologram-enabled", data.hologramEnabled);
+            config.set(base + "holo", data.holoText);
+            config.set(base + "notify-respawn", data.notifyRespawn);
+            config.set(base + "notify-take", data.notifyTake);
+            config.set(base + "remove-when-empty", data.removeWhenEmpty);
+            config.set(base + "max-filled-slots", data.maxFilledSlots);
+            for (int i = 0; i < SIZE; i++) {
+                if (data.template[i] != null && !data.template[i].getType().isAir()) {
+                    config.set(base + "template." + i, data.template[i]);
+                    config.set(base + "chance." + i, data.chances[i]);
+                }
             }
-            config.set(base + "loot", loot);
         }
-
         try {
             config.save(dataFile);
-        } catch (IOException exception) {
-            getLogger().severe("Could not save barrels.yml: " + exception.getMessage());
+        } catch (IOException ex) {
+            getLogger().severe("Could not save barrels.yml: " + ex.getMessage());
         }
     }
 
     private static final class BarrelData {
+        private final String name;
         private final String world;
-        private final int x;
-        private final int y;
-        private final int z;
-        private final List<LootEntry> loot = new ArrayList<>();
-        private int periodSeconds = DEFAULT_PERIOD_SECONDS;
+        private final int x, y, z;
+        private final ItemStack[] template = new ItemStack[SIZE];
+        private final int[] chances = new int[SIZE];
+        private int periodSeconds = 3600;
         private long nextRefill;
+        private String particle = "FLAME";
+        private boolean hologramEnabled = true;
+        private String holoText;
+        private boolean notifyRespawn;
+        private boolean notifyTake;
+        private boolean removeWhenEmpty = true;
+        private int maxFilledSlots;
+        private boolean active = true;
 
-        private BarrelData(String world, int x, int y, int z) {
+        private BarrelData(String name, String world, int x, int y, int z) {
+            this.name = name;
             this.world = world;
             this.x = x;
             this.y = y;
             this.z = z;
+            Arrays.fill(chances, 100);
         }
     }
 
-    private static final class LootEntry {
-        private final ItemStack item;
-        private int chance;
-
-        private LootEntry(ItemStack item, int chance) {
-            this.item = item.clone();
-            this.chance = Math.max(1, Math.min(100, chance));
-        }
-    }
-
-    private static final class MainMenuHolder implements InventoryHolder {
-        private final BarrelData data;
-        private Inventory inventory;
-
-        private MainMenuHolder(BarrelData data) {
-            this.data = data;
-        }
-
+    private abstract static class MenuHolder implements InventoryHolder {
+        final BarrelData data;
+        Inventory inventory;
+        MenuHolder(BarrelData data) { this.data = data; }
         @Override public Inventory getInventory() { return inventory; }
     }
-
-    private static final class LootEditorHolder implements InventoryHolder {
-        private final BarrelData data;
-        private Inventory inventory;
-
-        private LootEditorHolder(BarrelData data) {
-            this.data = data;
-        }
-
-        @Override public Inventory getInventory() { return inventory; }
-    }
-
-    private static final class ChanceHolder implements InventoryHolder {
-        private final BarrelData data;
-        private final int index;
-        private Inventory inventory;
-
-        private ChanceHolder(BarrelData data, int index) {
-            this.data = data;
-            this.index = index;
-        }
-
-        @Override public Inventory getInventory() { return inventory; }
-    }
-
-    private static final class TimerHolder implements InventoryHolder {
-        private final BarrelData data;
-        private Inventory inventory;
-
-        private TimerHolder(BarrelData data) {
-            this.data = data;
-        }
-
-        @Override public Inventory getInventory() { return inventory; }
+    private static final class MainHolder extends MenuHolder { MainHolder(BarrelData d) { super(d); } }
+    private static final class EditorHolder extends MenuHolder { EditorHolder(BarrelData d) { super(d); } }
+    private static final class ChanceHolder extends MenuHolder { ChanceHolder(BarrelData d) { super(d); } }
+    private static final class TimeHolder extends MenuHolder { TimeHolder(BarrelData d) { super(d); } }
+    private static final class ParticleHolder extends MenuHolder { ParticleHolder(BarrelData d) { super(d); } }
+    private static final class CopyHolder extends MenuHolder {
+        final int page;
+        CopyHolder(BarrelData d, int page) { super(d); this.page = page; }
     }
 }
