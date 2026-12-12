@@ -622,6 +622,19 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
     }
 
     private boolean spawnLoot(BarrelData data, boolean announce) {
+        boolean hasTemplateItems = false;
+        for (ItemStack item : data.template) {
+            if (item != null && !item.getType().isAir()) {
+                hasTemplateItems = true;
+                break;
+            }
+        }
+        if (!hasTemplateItems) {
+            data.active = false;
+            data.nextRefill = 0L;
+            saveData();
+            return false;
+        }
         World world = Bukkit.getWorld(data.world);
         if (world == null || !world.isChunkLoaded(data.x >> 4, data.z >> 4)) return false;
         Block block = world.getBlockAt(data.x, data.y, data.z);
@@ -689,6 +702,7 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
         target.maxFilledSlots = source.maxFilledSlots;
         target.nextRefill = target.periodSeconds < 0 ? 0 : System.currentTimeMillis() + target.periodSeconds * 1000L;
         saveData();
+        spawnLoot(target, true);
         refreshHologram(target);
     }
 
@@ -701,7 +715,8 @@ public final class BarrelLootPlugin extends JavaPlugin implements Listener, Comm
     }
 
     private void tickParticle(BarrelData data, World world) {
-        if ("NONE".equalsIgnoreCase(data.particle)) return;
+        if (!data.active || "NONE".equalsIgnoreCase(data.particle)) return;
+        if (world.getBlockAt(data.x, data.y, data.z).getType() != Material.BARREL) return;
         Particle particle;
         try {
             particle = Particle.valueOf(data.particle);
