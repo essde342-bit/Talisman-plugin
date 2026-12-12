@@ -1,9 +1,9 @@
 name: Hub
-version: 1.0.0
+version: 1.1.0
 main: ru.essde.hub.HubPlugin
 api-version: '1.21'
 author: essde342-bit
-description: Separate void authentication world and protected hub with platform expansion
+description: Separate single-block authentication platform and protected void hub
 softdepend: [AuthMe]
 
 commands:
