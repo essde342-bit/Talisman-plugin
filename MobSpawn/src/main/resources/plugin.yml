@@ -1,0 +1,16 @@
+name: MobSpawn
+version: 1.0.0
+main: ru.essde.mobspawn.MobSpawnPlugin
+api-version: '1.21'
+author: VoidSMP
+description: Region-based mob pack spawning with configurable cooldowns and pack sizes
+commands:
+  mobzone:
+    description: Manage mob spawn zones
+    usage: /mobzone <wand|create|setmob|setcount|setcooldown|spawn|list|info|remove>
+    aliases: [mz]
+    permission: mobspawn.admin
+permissions:
+  mobspawn.admin:
+    description: Allows creating and managing mob spawn zones
+    default: op
