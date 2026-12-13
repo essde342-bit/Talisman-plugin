@@ -1,9 +1,9 @@
 name: Moderation
-version: 1.0.0
+version: 1.1.0
 main: ru.essde.moderation.ModerationPlugin
 api-version: '1.21.4'
 author: essde
-description: Moderation tools for VoidSMP
+description: Moderation tools with public punishment announcements and timed server restart
 commands:
   ban:
     description: Ban player for a duration
@@ -35,6 +35,10 @@ commands:
     usage: /gm <0|1|2|3> [игрок]
     aliases: [gamemode]
     permission: moderation.gm
+  trestart:
+    description: Start or cancel a server restart countdown
+    usage: /trestart <время|cancel>
+    permission: moderation.restart
 permissions:
   moderation.admin:
     description: All Moderation permissions
@@ -47,6 +51,7 @@ permissions:
       moderation.banip: true
       moderation.inv: true
       moderation.gm: true
+      moderation.restart: true
   moderation.ban:
     default: op
   moderation.mute:
@@ -60,4 +65,7 @@ permissions:
   moderation.inv:
     default: op
   moderation.gm:
+    default: op
+  moderation.restart:
+    description: Allows scheduling and cancelling server restarts
     default: op
