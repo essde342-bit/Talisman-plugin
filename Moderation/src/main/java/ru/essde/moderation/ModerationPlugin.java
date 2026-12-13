@@ -18,6 +18,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -43,6 +47,12 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
     private final Map<String, String> knownIps = new HashMap<>();
     private File mutesFile;
     private File ipsFile;
+    private BossBar restartBossBar;
+    private BukkitTask restartTask;
+    private long restartStartedAt;
+    private long restartEndsAt;
+    private long restartDurationMillis;
+    private long lastRestartReminderIndex;
 
     @Override
     public void onEnable() {
@@ -56,7 +66,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         loadKnownIps();
         Bukkit.getPluginManager().registerEvents(this, this);
 
-        for (String commandName : List.of("ban", "unban", "mute", "kick", "banip", "inv", "gm")) {
+        for (String commandName : List.of("ban", "unban", "mute", "kick", "banip", "inv", "gm", "trestart")) {
             if (getCommand(commandName) != null) {
                 getCommand(commandName).setExecutor(this);
                 getCommand(commandName).setTabCompleter(this);
@@ -69,6 +79,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
 
     @Override
     public void onDisable() {
+        stopRestartCountdown();
         saveMutes();
         saveKnownIps();
     }
@@ -76,9 +87,11 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (player.getAddress() == null || player.getAddress().getAddress() == null) return;
-        knownIps.put(player.getName().toLowerCase(Locale.ROOT), player.getAddress().getAddress().getHostAddress());
-        saveKnownIps();
+        if (player.getAddress() != null && player.getAddress().getAddress() != null) {
+            knownIps.put(player.getName().toLowerCase(Locale.ROOT), player.getAddress().getAddress().getHostAddress());
+            saveKnownIps();
+        }
+        if (restartBossBar != null) restartBossBar.addPlayer(player);
     }
 
     @EventHandler
@@ -113,6 +126,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
             case "banip" -> handleBanIp(sender, args);
             case "inv" -> handleInventory(sender, args);
             case "gm" -> handleGamemode(sender, args);
+            case "trestart" -> handleRestart(sender, args);
             default -> false;
         };
     }
@@ -140,7 +154,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         if (online != null) {
             online.kick(banScreen);
         }
-        sender.sendMessage(color("&aИгрок &f" + targetName + " &aзабанен. Срок: &f" + duration.label + "&a. Причина: &f" + reason));
+        broadcastPunishment("ban", targetName, sender.getName(), duration.label, reason);
         return true;
     }
 
@@ -216,7 +230,7 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
         mutes.put(uuid, record);
         saveMutes();
 
-        sender.sendMessage(color("&aИгрок &f" + targetName + " &aзамучен на &f" + duration.label + "&a. Причина: &f" + reason));
+        broadcastPunishment("mute", targetName, sender.getName(), duration.label, reason);
         Player online = Bukkit.getPlayer(uuid);
         if (online != null) {
             online.sendMessage(color("&cТебя замутили на &f" + duration.label + "&c. Причина: &f" + reason));
@@ -237,8 +251,8 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
             return true;
         }
         String reason = joinTail(args, 1);
+        broadcastPunishment("kick", targetName, sender.getName(), "", reason);
         target.kick(message("kick-screen", Map.of("reason", reason)));
-        sender.sendMessage(color("&aИгрок &f" + targetName + " &aкикнут. Причина: &f" + reason));
         return true;
     }
 
@@ -276,13 +290,13 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
             return true;
         }
 
+        broadcastPunishment("banip", target, sender.getName(), duration.label, reason);
         for (Player online : new ArrayList<>(Bukkit.getOnlinePlayers())) {
             if (online.getAddress() != null && online.getAddress().getAddress() != null
                     && online.getAddress().getAddress().getHostAddress().equalsIgnoreCase(ip)) {
                 online.kick(banScreen);
             }
         }
-        sender.sendMessage(color("&aIP &f" + ip + " &aзаблокирован на &f" + duration.label + "&a. Причина: &f" + reason));
         return true;
     }
 
@@ -345,6 +359,137 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
             target.sendMessage(color("&aТвой режим игры изменён на &f" + mode.name().toLowerCase(Locale.ROOT) + "&a."));
         }
         return true;
+    }
+
+
+    private void broadcastPunishment(String type, String target, String admin, String duration, String reason) {
+        String fallback = switch (type) {
+            case "ban" -> "&c{admin} &7забанил игрока &f{target} &7на &e{duration}&7. Причина: &f{reason}";
+            case "mute" -> "&c{admin} &7выдал мут игроку &f{target} &7на &e{duration}&7. Причина: &f{reason}";
+            case "kick" -> "&c{admin} &7кикнул игрока &f{target}&7. Причина: &f{reason}";
+            case "banip" -> "&c{admin} &7выдал IP-бан для &f{target} &7на &e{duration}&7. Причина: &f{reason}";
+            default -> "&c{admin} &7выдал наказание игроку &f{target}&7. Причина: &f{reason}";
+        };
+        String text = getConfig().getString("announcements." + type, fallback)
+                .replace("{admin}", admin)
+                .replace("{target}", target)
+                .replace("{duration}", duration)
+                .replace("{reason}", reason);
+        Bukkit.broadcast(color(text));
+    }
+
+    private boolean handleRestart(CommandSender sender, String[] args) {
+        if (!hasPermission(sender, "moderation.restart")) return true;
+
+        if (args.length == 1 && args[0].equalsIgnoreCase("cancel")) {
+            if (restartTask == null) {
+                sender.sendMessage(message("restart-not-running"));
+                return true;
+            }
+            stopRestartCountdown();
+            String text = getConfig().getString("restart.messages.cancelled", "&cАдминистратор {admin} отменил запланированный рестарт.");
+            Bukkit.broadcast(color(text.replace("{admin}", sender.getName())));
+            return true;
+        }
+
+        if (args.length != 1) {
+            sender.sendMessage(color("&cИспользование: /trestart <время|cancel>. Примеры: 30s, 5m, 1h30m."));
+            return true;
+        }
+
+        Duration duration = parseDuration(clean(args[0]));
+        if (duration == null || duration.permanent || duration.millis < 1_000L || duration.millis > 604_800_000L) {
+            sender.sendMessage(message("restart-invalid-time"));
+            return true;
+        }
+
+        boolean replacing = restartTask != null;
+        stopRestartCountdown();
+
+        restartStartedAt = System.currentTimeMillis();
+        restartDurationMillis = duration.millis;
+        restartEndsAt = restartStartedAt + duration.millis;
+        lastRestartReminderIndex = 0L;
+
+        restartBossBar = Bukkit.createBossBar("", BarColor.RED, BarStyle.SOLID);
+        restartBossBar.setVisible(true);
+        for (Player online : Bukkit.getOnlinePlayers()) restartBossBar.addPlayer(online);
+        updateRestartBossBar(duration.millis);
+
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, this::tickRestart, 0L, 20L);
+        broadcastRestart(replacing ? "updated" : "started", formatRemaining(duration.millis), sender.getName());
+        return true;
+    }
+
+    private void tickRestart() {
+        long now = System.currentTimeMillis();
+        long remaining = restartEndsAt - now;
+        if (remaining <= 0L) {
+            stopRestartCountdown();
+            String text = getConfig().getString("restart.messages.now", "&cРестарт начинается прямо сейчас!");
+            Bukkit.broadcast(color(text));
+            Bukkit.getServer().restart();
+            return;
+        }
+
+        updateRestartBossBar(remaining);
+
+        long elapsedSeconds = Math.max(0L, (now - restartStartedAt) / 1_000L);
+        long reminderIndex = elapsedSeconds / 15L;
+        if (reminderIndex > lastRestartReminderIndex) {
+            lastRestartReminderIndex = reminderIndex;
+            broadcastRestart("reminder", formatRemaining(remaining), "");
+        }
+    }
+
+    private void updateRestartBossBar(long remainingMillis) {
+        if (restartBossBar == null) return;
+        String time = formatRemaining(remainingMillis);
+        String title = getConfig().getString("restart.bossbar-title", "&cРестарт сервера через &f{time}")
+                .replace("{time}", time);
+        restartBossBar.setTitle(LegacyComponentSerializer.legacySection().serialize(LEGACY.deserialize(title)));
+        double progress = restartDurationMillis <= 0L ? 0.0D : remainingMillis / (double) restartDurationMillis;
+        restartBossBar.setProgress(Math.max(0.0D, Math.min(1.0D, progress)));
+    }
+
+    private void broadcastRestart(String key, String time, String admin) {
+        String fallback = switch (key) {
+            case "started" -> "&c{admin} &7запланировал рестарт через &e{time}&7.";
+            case "updated" -> "&c{admin} &7изменил время рестарта. До перезапуска: &e{time}&7.";
+            default -> "&7Внимание! Сервер перезапустится через &e{time}&7.";
+        };
+        String text = getConfig().getString("restart.messages." + key, fallback)
+                .replace("{time}", time)
+                .replace("{admin}", admin == null ? "" : admin);
+        Bukkit.broadcast(color(text));
+    }
+
+    private String formatRemaining(long millis) {
+        long totalSeconds = Math.max(0L, (millis + 999L) / 1_000L);
+        long days = totalSeconds / 86_400L;
+        long hours = (totalSeconds % 86_400L) / 3_600L;
+        long minutes = (totalSeconds % 3_600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (days > 0L) return String.format(Locale.ROOT, "%dд %02dч %02dм %02dс", days, hours, minutes, seconds);
+        if (hours > 0L) return String.format(Locale.ROOT, "%dч %02dм %02dс", hours, minutes, seconds);
+        if (minutes > 0L) return String.format(Locale.ROOT, "%dм %02dс", minutes, seconds);
+        return seconds + "с";
+    }
+
+    private void stopRestartCountdown() {
+        if (restartTask != null) {
+            restartTask.cancel();
+            restartTask = null;
+        }
+        if (restartBossBar != null) {
+            restartBossBar.removeAll();
+            restartBossBar.setVisible(false);
+            restartBossBar = null;
+        }
+        restartStartedAt = 0L;
+        restartEndsAt = 0L;
+        restartDurationMillis = 0L;
+        lastRestartReminderIndex = 0L;
     }
 
     private String resolveIp(String target) {
@@ -523,6 +668,9 @@ public final class ModerationPlugin extends JavaPlugin implements Listener, Comm
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("trestart") && args.length == 1) {
+            return partial(List.of("cancel"), args[0]);
+        }
         if (name.equals("gm") && args.length == 1) {
             return partial(List.of("0", "1", "2", "3"), args[0]);
         }
