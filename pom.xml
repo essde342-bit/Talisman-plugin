@@ -35,6 +35,7 @@
         <module>MaceLimit</module>
         <module>DietSystem</module>
         <module>MobSpawn</module>
+        <module>AntiCheat</module>
     </modules>
     <repositories>
         <repository>
