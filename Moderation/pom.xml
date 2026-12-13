@@ -5,5 +5,5 @@
   <artifactId>moderation</artifactId><name>Moderation</name>
   <description>Moderation commands for Paper 1.21.4</description>
   <dependencies><dependency><groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId><version>${paper.version}</version><scope>provided</scope></dependency></dependencies>
-  <build><finalName>Moderation-1.0.0</finalName><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><release>21</release></configuration></plugin></plugins></build>
+  <build><finalName>Moderation-1.1.0</finalName><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version><configuration><release>21</release></configuration></plugin></plugins></build>
 </project>
