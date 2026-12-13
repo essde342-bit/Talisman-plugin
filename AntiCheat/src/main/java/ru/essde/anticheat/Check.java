@@ -13,8 +13,7 @@ abstract class Check {
     }
 
     protected boolean isBypassed(Player player) {
-        return !player.isOnline()
-                || player.hasPermission("anticheat.bypass")
+        return !player.isOnline() || player.hasPermission("anticheat.bypass")
                 || player.getGameMode() == GameMode.CREATIVE
                 || player.getGameMode() == GameMode.SPECTATOR;
     }
