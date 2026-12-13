@@ -1,0 +1,9 @@
+settings:
+  # Maximum number of mobs in one pack.
+  max-mobs-per-pack: 100
+
+  # Maximum cooldown between packs, in seconds.
+  max-cooldown-seconds: 604800
+
+  # How many random positions are checked for each mob.
+  random-position-attempts: 40
