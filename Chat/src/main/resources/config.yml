@@ -5,3 +5,35 @@ chat:
   # LuckPerms users with this permission can send and receive /adc messages.
   # Operators always receive staff chat as well.
   admin-permission: "chat.adc"
+
+  # Standard chat formats. Available placeholders:
+  # {prefix}, {name}, {suffix}, {message}
+  format:
+    local: "{prefix}{name}{suffix} &8» &f{message}"
+    global: "&b[Глобал] {prefix}{name}{suffix} &8» &f{message}"
+    staff: "&8[&cADC&8] {prefix}{name}{suffix} &8» &f{message}"
+
+  # Used if LuckPerms doesn't give a prefix/suffix.
+  fallback-prefix: ""
+  fallback-suffix: ""
+
+  # Default colors if a player has no matching LuckPerms meta values.
+  default-name-color: "&7"
+  default-message-color: "&f"
+
+  luckperms:
+    use-prefix: true
+    use-suffix: true
+    # Group/player meta keys. They can be changed to any keys used on your server.
+    format-meta-key: "chat-format"
+    name-color-meta-key: "chat-name-color"
+    message-color-meta-key: "chat-message-color"
+
+# Examples for LuckPerms groups:
+# /lp group vip meta setprefix 100 "&8[&6VIP&8] "
+# /lp group vip meta setsuffix 100 " &e✦"
+# /lp group vip meta set chat-name-color "&6"
+# /lp group vip meta set chat-message-color "&f"
+#
+# A custom chat format can be set per group:
+# /lp group vip meta set chat-format "&8[&6VIP&8] {name} &7» &f{message}"
