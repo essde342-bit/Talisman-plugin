@@ -1,0 +1,23 @@
+name: AntiCheat
+version: 1.0.0
+main: ru.essde.anticheat.AntiCheatPlugin
+api-version: '1.21'
+author: essde342-bit
+description: Modular anti-cheat foundation for Paper 1.21.4
+
+commands:
+  ac:
+    description: AntiCheat staff commands
+    usage: /ac <alerts|info|reset|checks|reload>
+    aliases: [anticheat]
+
+permissions:
+  anticheat.admin:
+    description: Manage AntiCheat and inspect violations
+    default: op
+  anticheat.alert:
+    description: Receive AntiCheat alerts
+    default: op
+  anticheat.bypass:
+    description: Exempt a player from AntiCheat checks
+    default: false
