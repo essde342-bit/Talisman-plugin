@@ -1,0 +1,32 @@
+# AntiCheat 1.0.0
+# This first version only flags and logs suspicious behaviour.
+# It does not kick, ban, or punish players automatically.
+
+checks:
+  movement:
+    speed:
+      enabled: true
+      # Horizontal blocks per server tick while grounded.
+      # Raise this value if your server has custom movement mechanics.
+      max-ground-speed-per-tick: 0.36
+      buffer-to-flag: 3.0
+    fly:
+      enabled: true
+      hover-ticks: 12
+  combat:
+    reach:
+      enabled: true
+      max-distance: 3.45
+    cps:
+      enabled: true
+      max-cps: 26
+
+violations:
+  alert-threshold: 3
+  decay-seconds: 45
+  flag-cooldown-ms: 1800
+
+messages:
+  prefix: "&8[&cAntiCheat&8] "
+  alert: "&c{player} &7подозрение: &f{check} &8| &7VL: &c{vl} &8| &7{detail}"
+  no-data: "&7Нарушений для &f{player} &7пока нет."
