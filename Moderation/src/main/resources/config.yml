@@ -6,6 +6,8 @@ messages:
   muted: "&cТы не можешь писать в чат. Причина: &f{reason}"
   ban-screen: "&cТы забанен на VoidSMP\n&7Причина: &f{reason}\n&7Срок: &f{duration}"
   kick-screen: "&cТы был кикнут\n&7Причина: &f{reason}"
+  restart-invalid-time: "&cУкажи время от 1 секунды до 7 дней. Например: 30s, 5m, 1h30m."
+  restart-not-running: "&eСейчас отсчёт до рестарта не запущен."
 
 announcements:
   ban: "&c{admin} &7забанил игрока &f{target} &7на &e{duration}&7. Причина: &f{reason}"
