@@ -1,0 +1,29 @@
+check-duration-seconds: 180
+# Optional URLs sent to the player when a check starts.
+discord-link: ""
+telegram-link: ""
+
+# Leaving the server during an active check results in a name ban.
+quit-ban-enabled: true
+quit-ban-reason: "Выход во время проверки читов"
+
+messages:
+  prefix: "&8[&6Проверка&8] "
+  no-permission: "&cУ тебя нет прав."
+  player-not-found: "&cИгрок не найден или не в сети."
+  already-checking: "&cЭтот игрок уже проходит проверку."
+  not-checking: "&cИгрок не проходит проверку."
+  title: "&cВас вызвали на проверку читов."
+  subtitle: "&7Подробности в чате"
+  called: "&cУ тебя есть {time}, чтобы связаться с модерацией в Discord/Telegram. Выход во время проверки — бан."
+  started: "&aТы вызвал игрока &f{player} &aна проверку. Причина: &f{reason}"
+  bossbar: "&cПроверка на читы: &f{time}"
+  only-contact: "&cВо время проверки доступна только команда &f/contact &cи обычный чат."
+  contact-not-checking: "&cТы сейчас не проходишь проверку."
+  contact-sent: "&aСообщение отправлено модерации."
+  released: "&aПроверка завершена. Ограничения сняты."
+  finished: "&aПроверка игрока &f{player} &aзавершена. Результат: &f{result}"
+  invalid-time: "&cНеверное время. Примеры: 30s, 5m, 1h, 30сек, 5мин, 1ч."
+  time-added: "&aИгроку &f{player} &aдобавлено &e{time}&a. Осталось: &e{remaining}"
+  time-extended: "&eМодератор продлил проверку. Осталось времени: &f{time}"
+  list-empty: "&7Активных проверок сейчас нет."
