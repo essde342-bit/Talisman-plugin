@@ -36,6 +36,7 @@
         <module>DietSystem</module>
         <module>MobSpawn</module>
         <module>AntiCheat</module>
+        <module>PlayerCheck</module>
     </modules>
     <repositories>
         <repository>
