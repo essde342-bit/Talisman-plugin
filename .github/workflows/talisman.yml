@@ -1,4 +1,5 @@
 name: Build TalismanPlugin
+run-name: TalismanPlugin 1.1.0 build
 
 on:
   push:
