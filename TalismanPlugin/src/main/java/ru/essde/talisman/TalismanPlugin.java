@@ -232,6 +232,10 @@ public final class TalismanPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean hasDragonTalisman(Player player) {
+        if (isDragonTalisman(player.getInventory().getItemInOffHand())
+                || isDragonTalisman(player.getInventory().getItemInMainHand())) {
+            return true;
+        }
         for (ItemStack item : player.getInventory().getContents()) {
             if (isDragonTalisman(item)) {
                 return true;
@@ -368,7 +372,7 @@ public final class TalismanPlugin extends JavaPlugin implements Listener {
                 : "Повторная попытка: доступна";
 
         for (ItemStack item : player.getInventory().getContents()) {
-            if (item == null || item.getType() != Material.DRAGON_EGG || !item.hasItemMeta()) {
+            if (item == null || item.getType() != Material.DRAGON_EGG) {
                 continue;
             }
 
@@ -380,7 +384,7 @@ public final class TalismanPlugin extends JavaPlugin implements Listener {
             lore.removeIf(line -> {
                 String plain = PLAIN.serialize(line);
                 return plain.startsWith("Шанс получить Драконий талисман:")
-                        || plain.startsWith("Повторная попытка:");
+                        || plain.startsWith("Повторная попытка");
             });
 
             if (!lore.isEmpty()) {
