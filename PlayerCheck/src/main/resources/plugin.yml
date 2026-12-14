@@ -1,0 +1,40 @@
+name: PlayerCheck
+version: 1.0.0
+main: ru.essde.playercheck.PlayerCheckPlugin
+api-version: '1.21.4'
+author: essde342-bit
+description: Cheat check with freeze, contact command and adjustable timer
+commands:
+  check:
+    description: Call a player for a cheat check
+    usage: /check <игрок> [причина]
+    permission: playercheck.use
+  uncheck:
+    description: Finish a player check
+    usage: /uncheck <игрок> [результат]
+    permission: playercheck.use
+  checktime:
+    description: Add time to an active check
+    usage: /checktime <игрок> <30s|5m|1h>
+    permission: playercheck.use
+  contact:
+    description: Send a message to the checking staff member
+    usage: /contact <сообщение>
+    permission: playercheck.contact
+  checklist:
+    description: List active checks
+    usage: /checklist
+    permission: playercheck.use
+permissions:
+  playercheck.admin:
+    description: Full access to PlayerCheck commands
+    default: op
+    children:
+      playercheck.use: true
+      playercheck.contact: true
+  playercheck.use:
+    description: Allows calling, timing and ending checks
+    default: op
+  playercheck.contact:
+    description: Allows sending a message to staff during a check
+    default: true
