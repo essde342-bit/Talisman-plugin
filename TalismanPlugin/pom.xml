@@ -11,7 +11,7 @@
     </parent>
     <artifactId>talisman-plugin</artifactId>
     <name>TalismanPlugin</name>
-    <description>Talismans for Minecraft Paper 1.21.4</description>
+    <description>Fury and Dragon talismans for Minecraft Paper 1.21.4</description>
 
     <dependencies>
         <dependency>
@@ -23,7 +23,7 @@
     </dependencies>
 
     <build>
-        <finalName>TalismanPlugin-1.0.0</finalName>
+        <finalName>TalismanPlugin-1.1.0</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
