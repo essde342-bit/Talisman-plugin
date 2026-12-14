@@ -335,10 +335,24 @@ public final class PlayerCheckPlugin extends JavaPlugin implements Listener {
 
     private String formatDurationWords(long millis) {
         long seconds = Math.max(1L, (millis + 999L) / 1000L);
-        if (seconds % 60L == 0) {
-            return (seconds / 60L) + " мин.";
+        if (seconds % 3600L == 0) {
+            long hours = seconds / 3600L;
+            return hours + " " + russianWord(hours, "час", "часа", "часов");
         }
-        return seconds + " сек.";
+        if (seconds % 60L == 0) {
+            long minutes = seconds / 60L;
+            return minutes + " " + russianWord(minutes, "минута", "минуты", "минут");
+        }
+        return seconds + " " + russianWord(seconds, "секунда", "секунды", "секунд");
+    }
+
+    private String russianWord(long value, String one, String few, String many) {
+        long lastTwo = value % 100L;
+        long last = value % 10L;
+        if (lastTwo >= 11L && lastTwo <= 14L) return many;
+        if (last == 1L) return one;
+        if (last >= 2L && last <= 4L) return few;
+        return many;
     }
 
     private void contactStaff(Player target, String content) {
