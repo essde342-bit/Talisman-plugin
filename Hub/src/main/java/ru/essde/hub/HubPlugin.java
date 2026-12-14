@@ -72,6 +72,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
 
     private File inventoryFile;
     private YamlConfiguration inventoryData;
+    private File locationFile;
+    private YamlConfiguration locationData;
     private static final String MENU_TITLE = "§8Выбор сервера";
     private static final int COMPASS_SLOT = 4;
 
@@ -80,6 +82,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         saveDefaultConfig();
         loadSettings();
         loadInventoryData();
+        loadLastLocationData();
 
         World existing = Bukkit.getWorld(worldName);
         if (existing == null) {
@@ -157,6 +160,86 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
         inventoryFile = new File(getDataFolder(), "inventories.yml");
         inventoryData = YamlConfiguration.loadConfiguration(inventoryFile);
+    }
+
+    private void loadLastLocationData() {
+        locationFile = new File(getDataFolder(), "last-locations.yml");
+        locationData = YamlConfiguration.loadConfiguration(locationFile);
+    }
+
+    private void saveLastLocation(Player player) {
+        Location location = player.getLocation();
+        if (location.getWorld() == null || isAuthWorld(location.getWorld())) {
+            return;
+        }
+
+        String path = player.getUniqueId().toString();
+        locationData.set(path + ".world", location.getWorld().getName());
+        locationData.set(path + ".world-uuid", location.getWorld().getUID().toString());
+        locationData.set(path + ".x", location.getX());
+        locationData.set(path + ".y", location.getY());
+        locationData.set(path + ".z", location.getZ());
+        locationData.set(path + ".yaw", location.getYaw());
+        locationData.set(path + ".pitch", location.getPitch());
+        saveLastLocationData();
+    }
+
+    private Location getLastLocation(Player player) {
+        String path = player.getUniqueId().toString();
+        if (!locationData.contains(path + ".world")) {
+            return null;
+        }
+
+        World savedWorld = null;
+        String worldId = locationData.getString(path + ".world-uuid", "");
+        if (worldId != null && !worldId.isBlank()) {
+            try {
+                savedWorld = Bukkit.getWorld(UUID.fromString(worldId));
+            } catch (IllegalArgumentException ignored) {
+                // Older saved entries may only have a world name.
+            }
+        }
+        if (savedWorld == null) {
+            savedWorld = Bukkit.getWorld(locationData.getString(path + ".world", ""));
+        }
+        if (savedWorld == null || isAuthWorld(savedWorld)) {
+            return null;
+        }
+
+        double x = locationData.getDouble(path + ".x");
+        double y = locationData.getDouble(path + ".y");
+        double z = locationData.getDouble(path + ".z");
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || y < savedWorld.getMinHeight() || y >= savedWorld.getMaxHeight()) {
+            return null;
+        }
+
+        return new Location(savedWorld, x, y, z,
+                (float) locationData.getDouble(path + ".yaw"),
+                (float) locationData.getDouble(path + ".pitch"));
+    }
+
+    private void saveLastLocationData() {
+        try {
+            locationData.save(locationFile);
+        } catch (IOException exception) {
+            getLogger().severe("Не удалось сохранить последние координаты игроков: " + exception.getMessage());
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAuthWorld(player.getWorld())) {
+                continue;
+            }
+            saveLastLocation(player);
+            if (isHub(player.getWorld())) {
+                saveInventory(player, "hub");
+            } else {
+                saveInventory(player, "survival");
+            }
+        }
     }
 
     private void prepareWorld() {
@@ -240,9 +323,15 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+
+        // For players from older Hub versions, capture the vanilla saved position
+        // before AuthMe or this plugin moves them to the authentication world.
+        if (player.hasPlayedBefore() && !isAuthWorld(player.getWorld())) {
+            saveLastLocation(player);
+        }
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!player.isOnline()) {
@@ -259,7 +348,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             player.teleport(getAuthSpawn());
 
             if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
-                sendToHub(player);
+                returnToLastLocation(player);
                 return;
             }
 
@@ -272,7 +361,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                 try {
                     if (isAuthMeAuthenticated(player)) {
                         task[0].cancel();
-                        sendToHub(player);
+                        returnToLastLocation(player);
                     }
                 } catch (ReflectiveOperationException exception) {
                     task[0].cancel();
@@ -298,14 +387,44 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        if (isAuthWorld(player.getWorld())) {
+            return;
+        }
+
+        saveLastLocation(player);
         if (isHub(player.getWorld())) {
             saveInventory(player, "hub");
-        } else if (!isAuthWorld(player.getWorld())) {
+        } else {
             saveInventory(player, "survival");
         }
+    }
+
+    private void returnToLastLocation(Player player) {
+        if (!player.isOnline()) return;
+
+        Location lastLocation = getLastLocation(player);
+        if (lastLocation == null) {
+            sendToHub(player);
+            return;
+        }
+
+        boolean returningToHub = isHub(lastLocation.getWorld());
+        if (!player.teleport(lastLocation)) {
+            getLogger().warning("Не удалось вернуть " + player.getName() + " на последнюю сохранённую позицию.");
+            sendToHub(player);
+            return;
+        }
+
+        if (returningToHub) {
+            restoreInventory(player, "hub");
+            giveSelectorCompass(player);
+        } else {
+            restoreInventory(player, "survival");
+        }
+        player.sendMessage("§aАвторизация пройдена. Ты возвращён на место выхода.");
     }
 
     private void sendToHub(Player player) {
