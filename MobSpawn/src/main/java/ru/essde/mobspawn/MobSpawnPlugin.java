@@ -102,7 +102,8 @@ public final class MobSpawnPlugin extends JavaPlugin implements Listener, TabCom
                         Math.max(1L, data.getLong(path + "cooldown-seconds", 300L)),
                         Math.max(0L, data.getLong(path + "next-spawn-at", 0L))
                 );
-                if (zone.nextSpawnAt == 0L) {
+                // Не допускаем мгновенный спавн после загрузки, если сохранённый таймер уже истёк.
+                if (zone.nextSpawnAt <= System.currentTimeMillis()) {
                     zone.nextSpawnAt = System.currentTimeMillis() + zone.cooldownSeconds * 1000L;
                 }
                 zones.put(id.toLowerCase(Locale.ROOT), zone);
@@ -398,13 +399,12 @@ public final class MobSpawnPlugin extends JavaPlugin implements Listener, TabCom
         );
 
         zones.put(id, zone);
-        int spawned = spawnPack(zone);
         saveZones();
         sender.sendMessage(ChatColor.GREEN + "Зона '" + id + "' создана.");
         sender.sendMessage(ChatColor.GRAY + "Моб: " + type.name() + " | пачка: " + count
                 + " | кулдаун: " + formatDuration(cooldown) + ".");
-        sender.sendMessage(ChatColor.GRAY + "Первая пачка: " + spawned + "/" + count
-                + ". Следующая появится через " + formatDuration(cooldown) + ".");
+        sender.sendMessage(ChatColor.GRAY + "Первая пачка появится через "
+                + formatDuration(cooldown) + ".");
     }
 
     private void setMob(CommandSender sender, String[] args) {
