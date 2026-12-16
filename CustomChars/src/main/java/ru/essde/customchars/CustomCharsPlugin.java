@@ -328,19 +328,107 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         return item == null || item.getType().isAir();
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPrepareAnvil(PrepareAnvilEvent event) {
         AnvilInventory inventory = event.getInventory();
         ItemStack base = inventory.getItem(0);
-        ItemStack book = inventory.getItem(1);
-        BookData data = getBookData(book);
-        if (isEmpty(base) || data == null || !canApply(base, data.type())) return;
+        ItemStack second = inventory.getItem(1);
+        if (isEmpty(base) || isEmpty(second)) return;
 
-        ItemStack result = applyBook(base, data);
+        // Existing custom book application remains unchanged.
+        BookData data = getBookData(second);
+        if (data != null) {
+            if (!canApply(base, data.type())) return;
+            ItemStack result = applyBook(base, data);
+            if (result != null) {
+                event.setResult(result);
+                inventory.setRepairCost(1);
+            }
+            return;
+        }
+
+        // Two matching armor pieces can now merge their existing enchantments.
+        if (!isArmorItem(base.getType()) || base.getType() != second.getType()) return;
+        ItemStack result = combineArmorEnchantments(base, second);
         if (result != null) {
             event.setResult(result);
             inventory.setRepairCost(1);
         }
+    }
+
+    private boolean isArmorItem(Material material) {
+        String name = material.name();
+        return name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
+                || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
+                || material == Material.TURTLE_HELMET;
+    }
+
+    private ItemStack combineArmorEnchantments(ItemStack first, ItemStack second) {
+        if (!isArmorItem(first.getType()) || first.getType() != second.getType()) return null;
+
+        ItemStack result = first.clone();
+        ItemMeta meta = result.getItemMeta();
+        if (meta == null) return null;
+
+        boolean changed = false;
+        for (Map.Entry<Enchantment, Integer> entry : second.getEnchantments().entrySet()) {
+            Enchantment enchantment = entry.getKey();
+            int incomingLevel = entry.getValue();
+            int currentLevel = meta.getEnchantLevel(enchantment);
+
+            // Do not introduce enchantments that cannot normally apply to this armor,
+            // or enchantments that conflict with an enchantment already on the item.
+            if (currentLevel <= 0 && !enchantment.canEnchantItem(first)) continue;
+            if (hasEnchantmentConflict(meta, enchantment)) continue;
+
+            int mergedLevel;
+            if (currentLevel == incomingLevel && currentLevel > 0) {
+                mergedLevel = Math.min(getCustomMergeLimit(enchantment), currentLevel + 1);
+            } else {
+                mergedLevel = Math.max(currentLevel, incomingLevel);
+            }
+
+            if (mergedLevel <= currentLevel) continue;
+            meta.addEnchant(enchantment, mergedLevel, true);
+            changed = true;
+        }
+
+        if (!changed) return null;
+        updateArmorCustomLore(meta);
+        result.setItemMeta(meta);
+        return result;
+    }
+
+    private boolean hasEnchantmentConflict(ItemMeta meta, Enchantment incoming) {
+        for (Enchantment existing : meta.getEnchants().keySet()) {
+            if (!existing.equals(incoming) && existing.conflictsWith(incoming)) return true;
+        }
+        return false;
+    }
+
+    private int getCustomMergeLimit(Enchantment enchantment) {
+        if (enchantment.equals(Enchantment.PROTECTION)
+                || enchantment.equals(Enchantment.UNBREAKING)) return 5;
+        if (enchantment.equals(Enchantment.SHARPNESS)) return 7;
+        return enchantment.getMaxLevel();
+    }
+
+    private void updateArmorCustomLore(ItemMeta meta) {
+        Map<Enchantment, Integer> enchantments = meta.getEnchants();
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        lore.removeIf(line -> line.startsWith("§bCustomChars:")
+                && (line.contains("Защита") || line.contains("Прочность")));
+
+        int protection = enchantments.getOrDefault(Enchantment.PROTECTION, 0);
+        if (protection > Enchantment.PROTECTION.getMaxLevel()) {
+            lore.add("§bCustomChars: §aЗащита " + roman(protection));
+        }
+
+        int unbreaking = enchantments.getOrDefault(Enchantment.UNBREAKING, 0);
+        if (unbreaking > Enchantment.UNBREAKING.getMaxLevel()) {
+            lore.add("§bCustomChars: §bПрочность " + roman(unbreaking));
+        }
+        meta.setLore(lore);
     }
 
     private boolean canApply(ItemStack item, String type) {

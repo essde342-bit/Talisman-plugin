@@ -176,8 +176,8 @@ jobs:
       - name: Upload CustomChars
         uses: actions/upload-artifact@v4
         with:
-          name: CustomChars-1.0.0
-          path: CustomChars/target/CustomChars-1.0.0.jar
+          name: CustomChars-1.1.0
+          path: CustomChars/target/CustomChars-1.1.0.jar
           if-no-files-found: error
           retention-days: 30
 

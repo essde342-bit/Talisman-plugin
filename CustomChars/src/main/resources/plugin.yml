@@ -1,9 +1,9 @@
 name: CustomChars
-version: 1.0.0
+version: 1.1.0
 main: ru.essde.customchars.CustomCharsPlugin
 api-version: '1.21'
 author: VoidSMP
-description: Кастомные зачарования и объединение книг для VoidSMP
+description: Кастомные зачарования и объединение предметов через наковальню для VoidSMP
 commands:
   customchars:
     description: Управление кастомными чарами и объединение книг
