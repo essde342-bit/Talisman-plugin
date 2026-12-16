@@ -64,7 +64,13 @@ public final class MaceLimitPlugin extends JavaPlugin implements Listener, Comma
 
         dataFile = new File(getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(dataFile);
-        craftedCount = Math.max(0, data.getInt("crafted-count", 0));
+        // The plugin is being installed after five maces were already crafted.
+        // Seed the persistent counter on first launch so no sixth mace can be made.
+        int initialCount = Math.max(0, getConfig().getInt("initial-crafted-count", 5));
+        craftedCount = Math.max(0, data.getInt("crafted-count", initialCount));
+        if (!data.contains("crafted-count")) {
+            saveData();
+        }
     }
 
     private boolean saveData() {
