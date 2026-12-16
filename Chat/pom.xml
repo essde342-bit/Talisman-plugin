@@ -25,7 +25,7 @@
     </dependency>
   </dependencies>
   <build>
-    <finalName>Chat-1.1.0</finalName>
+    <finalName>Chat-1.2.0</finalName>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
