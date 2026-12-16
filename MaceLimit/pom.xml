@@ -21,7 +21,7 @@
         </dependency>
     </dependencies>
     <build>
-        <finalName>MaceLimit-1.0.0</finalName>
+        <finalName>MaceLimit-1.0.1</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
