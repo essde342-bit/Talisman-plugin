@@ -97,7 +97,9 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
             if (rawMessage.isEmpty()) return;
         }
 
-        final String messageText = rawMessage;
+        final Component messageComponent = global
+                ? Component.text(rawMessage.substring(1).stripLeading())
+                : event.message();
         final boolean globalMessage = global;
 
         // AsyncChatEvent may run off-thread. World, location and recipient access
@@ -114,7 +116,7 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
                 return;
             }
 
-            Component formatted = format(sender, messageText, globalMessage, false);
+            Component formatted = format(sender, messageComponent, globalMessage, false);
             if (globalMessage) {
                 for (Player recipient : new ArrayList<>(Bukkit.getOnlinePlayers())) {
                     recipient.sendMessage(formatted);
@@ -136,7 +138,7 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         });
     }
 
-    private Component format(Player player, String message, boolean global, boolean staff) {
+    private Component format(Player player, Component message, boolean global, boolean staff) {
         LuckPermsMeta meta = readLuckPermsMeta(player);
 
         String templatePath = staff ? "chat.format.staff" : (global ? "chat.format.global" : "chat.format.local");
@@ -228,9 +230,16 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
     }
 
     private Component styledText(String text, String preferredStyle, String defaultStyle) {
+        return styledText(Component.text(text), preferredStyle, defaultStyle);
+    }
+
+    private Component styledText(Component component, String preferredStyle, String defaultStyle) {
         String styleText = preferredStyle == null || preferredStyle.isBlank() ? defaultStyle : preferredStyle;
-        if (styleText == null || styleText.isBlank()) return Component.text(text);
-        return Component.text(text).style(parseStyle(styleText));
+        if (styleText == null || styleText.isBlank()) return component;
+        // Fill in the configured LuckPerms/default color without replacing existing
+        // click events, hover events, or styles carried by the original component.
+        Style fallback = parseStyle(styleText);
+        return component.style(component.style().merge(fallback, Style.Merge.Strategy.IF_ABSENT));
     }
 
     private Style parseStyle(String styleText) {
@@ -287,7 +296,7 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         }
 
         if (sender instanceof Player player) {
-            Component formatted = format(player, message, false, true);
+            Component formatted = format(player, Component.text(message), false, true);
             for (Player recipient : new ArrayList<>(Bukkit.getOnlinePlayers())) {
                 if (canReceiveAdminChat(recipient)) recipient.sendMessage(formatted);
             }
