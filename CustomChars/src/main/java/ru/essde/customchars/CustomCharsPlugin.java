@@ -347,24 +347,17 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        // Two matching armor pieces can now merge their existing enchantments.
-        if (!isArmorItem(base.getType()) || base.getType() != second.getType()) return;
-        ItemStack result = combineArmorEnchantments(base, second);
+        // Two matching items can merge all compatible existing enchantments.
+        if (base.getType() != second.getType()) return;
+        ItemStack result = combineItemEnchantments(base, second);
         if (result != null) {
             event.setResult(result);
             inventory.setRepairCost(1);
         }
     }
 
-    private boolean isArmorItem(Material material) {
-        String name = material.name();
-        return name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
-                || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
-                || material == Material.TURTLE_HELMET;
-    }
-
-    private ItemStack combineArmorEnchantments(ItemStack first, ItemStack second) {
-        if (!isArmorItem(first.getType()) || first.getType() != second.getType()) return null;
+    private ItemStack combineItemEnchantments(ItemStack first, ItemStack second) {
+        if (first.getType() != second.getType()) return null;
 
         ItemStack result = first.clone();
         ItemMeta meta = result.getItemMeta();
@@ -376,17 +369,14 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
             int incomingLevel = entry.getValue();
             int currentLevel = meta.getEnchants().getOrDefault(enchantment, 0);
 
-            // Do not introduce enchantments that cannot normally apply to this armor,
-            // or enchantments that conflict with an enchantment already on the item.
+            // Only transfer enchantments that are valid for this item type.
             if (currentLevel <= 0 && !enchantment.canEnchantItem(first)) continue;
             if (hasEnchantmentConflict(meta, enchantment)) continue;
 
-            int mergedLevel;
-            if (currentLevel == incomingLevel && currentLevel > 0) {
-                mergedLevel = Math.min(getCustomMergeLimit(enchantment), currentLevel + 1);
-            } else {
-                mergedLevel = Math.max(currentLevel, incomingLevel);
-            }
+            int limit = getCustomMergeLimit(enchantment);
+            int mergedLevel = currentLevel == incomingLevel && currentLevel > 0
+                    ? Math.min(limit, currentLevel + 1)
+                    : Math.min(limit, Math.max(currentLevel, incomingLevel));
 
             if (mergedLevel <= currentLevel) continue;
             meta.addEnchant(enchantment, mergedLevel, true);
@@ -410,7 +400,8 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         if (enchantment.equals(Enchantment.PROTECTION)
                 || enchantment.equals(Enchantment.UNBREAKING)) return 5;
         if (enchantment.equals(Enchantment.SHARPNESS)) return 7;
-        return enchantment.getMaxLevel();
+        // Every other vanilla enchantment can exceed its normal cap by one level.
+        return enchantment.getMaxLevel() + 1;
     }
 
     private void updateArmorCustomLore(ItemMeta meta) {
