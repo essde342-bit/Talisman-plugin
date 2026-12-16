@@ -374,7 +374,7 @@ public final class CustomCharsPlugin extends JavaPlugin implements Listener {
         for (Map.Entry<Enchantment, Integer> entry : second.getEnchantments().entrySet()) {
             Enchantment enchantment = entry.getKey();
             int incomingLevel = entry.getValue();
-            int currentLevel = meta.getEnchantLevel(enchantment);
+            int currentLevel = meta.getEnchants().getOrDefault(enchantment, 0);
 
             // Do not introduce enchantments that cannot normally apply to this armor,
             // or enchantments that conflict with an enchantment already on the item.
