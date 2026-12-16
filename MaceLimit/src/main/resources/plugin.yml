@@ -1,5 +1,5 @@
 name: MaceLimit
-version: 1.0.0
+version: 1.0.1
 main: ru.essde.macelimit.MaceLimitPlugin
 api-version: '1.21'
 author: essde342-bit
