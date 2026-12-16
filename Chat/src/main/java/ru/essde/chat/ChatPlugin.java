@@ -239,7 +239,7 @@ public final class ChatPlugin extends JavaPlugin implements Listener, CommandExe
         // Fill in the configured LuckPerms/default color without replacing existing
         // click events, hover events, or styles carried by the original component.
         Style fallback = parseStyle(styleText);
-        return component.style(component.style().merge(fallback, Style.Merge.Strategy.IF_ABSENT));
+        return component.style(component.style().merge(fallback, Style.Merge.Strategy.IF_ABSENT_ON_TARGET));
     }
 
     private Style parseStyle(String styleText) {
