@@ -37,6 +37,7 @@
         <module>MobSpawn</module>
         <module>AntiCheat</module>
         <module>PlayerCheck</module>
+        <module>ScoreBoard</module>
     </modules>
     <repositories>
         <repository>
