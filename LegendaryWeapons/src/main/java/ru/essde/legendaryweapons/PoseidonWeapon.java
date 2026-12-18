@@ -73,10 +73,10 @@ public final class PoseidonWeapon implements Listener {
                 Component.text("Легендарное оружие", NamedTextColor.GRAY),
                 Component.text("Урон: 8", NamedTextColor.WHITE),
                 Component.text("Тягун III", NamedTextColor.AQUA),
-                Component.text("Тягун работает даже вне воды", NamedTextColor.GRAY),
+                Component.text("Тягун III работает на суше и в воде", NamedTextColor.GRAY),
                 Component.text("Скорость атаки: как у топора", NamedTextColor.WHITE),
                 Component.empty(),
-                Component.text("ПКМ: водный рывок", NamedTextColor.AQUA),
+                Component.text("ПКМ (по воздуху или блоку): рывок", NamedTextColor.AQUA),
                 Component.text("25% шанс молниеносного взрыва", NamedTextColor.WHITE),
                 Component.text("Только при попадании во время Тягуна III", NamedTextColor.GRAY),
                 Component.text("Радиус: 15 блоков", NamedTextColor.WHITE)
@@ -116,7 +116,8 @@ public final class PoseidonWeapon implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPoseidonRightClick(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND
-                || event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR) {
+                || (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
+                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK)) {
             return;
         }
 
@@ -156,13 +157,25 @@ public final class PoseidonWeapon implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,
                 () -> activeRiptideUntil.remove(playerId, activeUntil), activeTicks);
 
-        Vector direction = player.getLocation().getDirection().normalize();
+        World worldForDash = player.getWorld();
+        // Полностью ручной рывок: не вызываем ванильный Riptide и не проверяем воду/дождь.
+        // Поэтому эффект одинаково запускается на суше, в воде и под дождём.
+        Vector direction = player.getLocation().getDirection();
         if (direction.lengthSquared() < 0.0001) {
             direction = new Vector(0, 0, 1);
         }
+        Vector launchVelocity = direction.normalize().multiply(dashSpeed);
 
-        player.setVelocity(direction.multiply(dashSpeed));
+        player.setVelocity(launchVelocity);
         player.setFallDistance(0.0F);
+
+        // Повторно фиксируем импульс на следующем тике, чтобы его не съела обработка взаимодействия.
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline() && player.getWorld().equals(worldForDash)) {
+                player.setVelocity(launchVelocity);
+                player.setFallDistance(0.0F);
+            }
+        }, 1L);
 
         World world = player.getWorld();
         world.playSound(player.getLocation(), Sound.ITEM_TRIDENT_RIPTIDE_3, 1.0F, 1.0F);
