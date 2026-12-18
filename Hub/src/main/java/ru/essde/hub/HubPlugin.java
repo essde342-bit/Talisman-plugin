@@ -168,14 +168,19 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private void saveLastLocation(Player player) {
-        Location location = player.getLocation();
-        if (location.getWorld() == null || isAuthWorld(location.getWorld())) {
+        saveLastLocation(player, player.getLocation());
+    }
+
+    private void saveLastLocation(Player player, Location location) {
+        World world = location.getWorld();
+        if (world == null || isAuthWorld(world) || isHub(world)) {
             return;
         }
 
-        String path = player.getUniqueId().toString();
-        locationData.set(path + ".world", location.getWorld().getName());
-        locationData.set(path + ".world-uuid", location.getWorld().getUID().toString());
+        // Храним отдельную точку для каждого режима (мира), а не одну общую точку игрока.
+        String path = player.getUniqueId() + "." + world.getUID();
+        locationData.set(path + ".world", world.getName());
+        locationData.set(path + ".world-uuid", world.getUID().toString());
         locationData.set(path + ".x", location.getX());
         locationData.set(path + ".y", location.getY());
         locationData.set(path + ".z", location.getZ());
@@ -184,25 +189,25 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         saveLastLocationData();
     }
 
-    private Location getLastLocation(Player player) {
-        String path = player.getUniqueId().toString();
-        if (!locationData.contains(path + ".world")) {
+    private Location getLastLocation(Player player, World modeWorld) {
+        if (modeWorld == null || isHub(modeWorld) || isAuthWorld(modeWorld)) {
             return null;
         }
 
-        World savedWorld = null;
-        String worldId = locationData.getString(path + ".world-uuid", "");
-        if (worldId != null && !worldId.isBlank()) {
-            try {
-                savedWorld = Bukkit.getWorld(UUID.fromString(worldId));
-            } catch (IllegalArgumentException ignored) {
-                // Older saved entries may only have a world name.
+        String path = player.getUniqueId() + "." + modeWorld.getUID();
+        if (!locationData.contains(path + ".world")) {
+            // Совместимость с координатами, сохранёнными старой версией Hub 1.2.0.
+            String legacyPath = player.getUniqueId().toString();
+            String legacyWorld = locationData.getString(legacyPath + ".world", "");
+            if (!modeWorld.getName().equalsIgnoreCase(legacyWorld)) {
+                return null;
             }
+            path = legacyPath;
         }
-        if (savedWorld == null) {
-            savedWorld = Bukkit.getWorld(locationData.getString(path + ".world", ""));
-        }
-        if (savedWorld == null || isAuthWorld(savedWorld)) {
+
+        String savedWorldId = locationData.getString(path + ".world-uuid", "");
+        if (savedWorldId != null && !savedWorldId.isBlank()
+                && !modeWorld.getUID().toString().equalsIgnoreCase(savedWorldId)) {
             return null;
         }
 
@@ -210,11 +215,11 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         double y = locationData.getDouble(path + ".y");
         double z = locationData.getDouble(path + ".z");
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
-                || y < savedWorld.getMinHeight() || y >= savedWorld.getMaxHeight()) {
+                || y < modeWorld.getMinHeight() || y >= modeWorld.getMaxHeight()) {
             return null;
         }
 
-        return new Location(savedWorld, x, y, z,
+        return new Location(modeWorld, x, y, z,
                 (float) locationData.getDouble(path + ".yaw"),
                 (float) locationData.getDouble(path + ".pitch"));
     }
@@ -348,7 +353,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             player.teleport(getAuthSpawn());
 
             if (!Bukkit.getPluginManager().isPluginEnabled("AuthMe")) {
-                returnToLastLocation(player);
+                sendToHub(player);
                 return;
             }
 
@@ -361,7 +366,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                 try {
                     if (isAuthMeAuthenticated(player)) {
                         task[0].cancel();
-                        returnToLastLocation(player);
+                        sendToHub(player);
                     }
                 } catch (ReflectiveOperationException exception) {
                     task[0].cancel();
@@ -387,7 +392,21 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onModeWorldExit(PlayerTeleportEvent event) {
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (to == null || from.getWorld() == null || to.getWorld() == null
+                || from.getWorld().equals(to.getWorld())
+                || isHub(from.getWorld()) || isAuthWorld(from.getWorld())) {
+            return;
+        }
+
+        // Сохраняем координаты режима, если игрок покидает его телепортацией (например, /hub).
+        saveLastLocation(event.getPlayer(), from);
+    }
+
+@EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         if (isAuthWorld(player.getWorld())) {
@@ -400,31 +419,6 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         } else {
             saveInventory(player, "survival");
         }
-    }
-
-    private void returnToLastLocation(Player player) {
-        if (!player.isOnline()) return;
-
-        Location lastLocation = getLastLocation(player);
-        if (lastLocation == null) {
-            sendToHub(player);
-            return;
-        }
-
-        boolean returningToHub = isHub(lastLocation.getWorld());
-        if (!player.teleport(lastLocation)) {
-            getLogger().warning("Не удалось вернуть " + player.getName() + " на последнюю сохранённую позицию.");
-            sendToHub(player);
-            return;
-        }
-
-        if (returningToHub) {
-            restoreInventory(player, "hub");
-            giveSelectorCompass(player);
-        } else {
-            restoreInventory(player, "survival");
-        }
-        player.sendMessage("§aАвторизация пройдена. Ты возвращён на место выхода.");
     }
 
     private void sendToHub(Player player) {
@@ -514,8 +508,19 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                     return;
                 }
                 player.closeInventory();
-                player.teleport(destination.getSpawnLocation());
-                player.sendMessage("§aВы перемещены в обычный мир.");
+                Location lastModeLocation = getLastLocation(player, destination);
+                Location target = lastModeLocation != null
+                        ? lastModeLocation
+                        : destination.getSpawnLocation();
+                if (!player.teleport(target)) {
+                    player.sendMessage("§cНе удалось перейти в выбранный режим.");
+                    return;
+                }
+                if (lastModeLocation != null) {
+                    player.sendMessage("§aТы возвращён на последнее место выхода в этом режиме.");
+                } else {
+                    player.sendMessage("§aТы перемещён в обычный мир.");
+                }
             }
             return;
         }
