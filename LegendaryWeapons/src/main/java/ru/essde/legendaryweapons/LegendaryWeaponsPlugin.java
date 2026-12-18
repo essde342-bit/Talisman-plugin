@@ -41,7 +41,7 @@ import java.util.UUID;
 public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private static final String ETERNUM_ID = "eternum";
     private static final long ABILITY_DURATION_TICKS = 200L;
-    private static final long ABILITY_INTERVAL_TICKS = 30L;
+    private static final long ABILITY_INTERVAL_TICKS = 6L;
 
     private static final Set<Material> TERRAIN_BLOCKS = Set.of(
             Material.GRASS_BLOCK,
@@ -178,7 +178,7 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
                 Component.text("Прочность V", NamedTextColor.GREEN),
                 Component.empty(),
                 Component.text("ПКМ: платформа 3×3 под игроком", NamedTextColor.AQUA),
-                Component.text("Появляется каждые 1,5 сек. · 10 сек.", NamedTextColor.AQUA),
+                Component.text("Появляется каждые 0,3 сек. · 10 сек.", NamedTextColor.AQUA),
                 Component.text("Исчезает после окончания способности", NamedTextColor.GRAY)
         ));
 
@@ -320,7 +320,7 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         }
 
         private void start() {
-            // First 3x3 platform appears immediately, then every 30 ticks (1.5 seconds).
+            // First 3x3 platform appears immediately, then every 6 ticks (0.3 seconds).
             spawnPlatformUnderPlayer();
             long intervalTicks = Math.max(1L,
                     getConfig().getLong("eternum.ability.interval-ticks", ABILITY_INTERVAL_TICKS));
