@@ -84,6 +84,7 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        enforceEternumInterval();
         weaponKey = new NamespacedKey(this, "legendary_weapon");
         itemModelKey = new NamespacedKey("legendaryweapons", "eternum");
 
@@ -122,6 +123,15 @@ public final class LegendaryWeaponsPlugin extends JavaPlugin implements Listener
         }
 
         getLogger().info("LegendaryWeapons enabled.");
+    }
+
+    private void enforceEternumInterval() {
+        long configuredInterval = getConfig().getLong("eternum.ability.interval-ticks", -1L);
+        if (configuredInterval != ABILITY_INTERVAL_TICKS) {
+            // Обновляем и уже существующие config.yml, созданные в старых версиях.
+            getConfig().set("eternum.ability.interval-ticks", ABILITY_INTERVAL_TICKS);
+            saveConfig();
+        }
     }
 
     @Override
