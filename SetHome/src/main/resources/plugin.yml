@@ -1,20 +1,26 @@
 name: SetHome
-version: 1.0.0
+version: 1.1.0
 main: ru.essde.sethome.SetHomePlugin
 api-version: '1.21'
 author: VoidSMP
-description: Home commands with a 7-second teleport countdown and movement lock
+description: Multiple player homes with LuckPerms permission-based limits
 commands:
   sethome:
     description: Установить точку дома
-    usage: /sethome
+    usage: /sethome <название>
   home:
     description: Телепортироваться домой
-    usage: /home
+    usage: /home <название>
   delhome:
     description: Удалить точку дома
-    usage: /delhome
+    usage: /delhome <название>
+  homes:
+    description: Показать список домов
+    usage: /homes
 permissions:
   sethome.use:
     description: Позволяет использовать команды дома
+    default: true
+  sethome.limit.1:
+    description: Разрешает иметь 1 дом
     default: true
