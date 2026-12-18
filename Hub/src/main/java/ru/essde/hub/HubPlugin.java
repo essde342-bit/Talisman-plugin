@@ -392,7 +392,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
-        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onModeWorldExit(PlayerTeleportEvent event) {
         Location from = event.getFrom();
         Location to = event.getTo();
@@ -406,7 +406,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         saveLastLocation(event.getPlayer(), from);
     }
 
-@EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         if (isAuthWorld(player.getWorld())) {
