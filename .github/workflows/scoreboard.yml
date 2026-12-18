@@ -1,0 +1,35 @@
+name: Build ScoreBoard
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "ScoreBoard/**"
+      - "pom.xml"
+      - ".github/workflows/scoreboard.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build ScoreBoard
+        run: mvn --batch-mode --no-transfer-progress -pl ScoreBoard -am package
+      - name: Upload ScoreBoard JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScoreBoard-1.0.0-Paper-1.21.4
+          path: ScoreBoard/target/ScoreBoard-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 30
