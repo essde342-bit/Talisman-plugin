@@ -1,6 +1,6 @@
 name: ScoreBoard
-version: 1.0.0
+version: 1.0.1
 main: ru.essde.scoreboard.ScoreBoardPlugin
 api-version: '1.21'
 author: VoidSMP
-description: FunTime-inspired sidebar with kills, deaths and playtime
+description: VOID SMP sidebar with kills, deaths and playtime
