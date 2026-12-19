@@ -1,15 +1,15 @@
-# Text shown at the very top of the sidebar.
-server-name: "&6&lVoidSMP"
+# Title displayed at the top of the VOID SMP sidebar.
+server-name: "&c&lVOID SMP"
 
 labels:
   kills: "&fУбийства: "
   deaths: "&fСмерти: "
-  playtime: "&fНаигранно: "
+  playtime: "&fНаиграно: "
 
 values:
-  kills: "&a"
+  kills: "&e"
   deaths: "&c"
-  playtime: "&e"
+  playtime: "&b"
 
 # Refresh interval in server ticks (20 ticks = 1 second).
 update-interval-ticks: 20
