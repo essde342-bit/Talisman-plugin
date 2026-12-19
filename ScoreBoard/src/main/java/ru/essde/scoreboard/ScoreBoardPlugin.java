@@ -22,9 +22,12 @@ import java.util.UUID;
 
 public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
     private static final String OBJECTIVE_NAME = "voidsmp_stats";
-    private static final String KILLS_ENTRY = ChatColor.BLACK.toString();
-    private static final String DEATHS_ENTRY = ChatColor.DARK_BLUE.toString();
-    private static final String PLAYTIME_ENTRY = ChatColor.DARK_GREEN.toString();
+
+    private static final String TOP_ENTRY = ChatColor.BLACK.toString();
+    private static final String KILLS_ENTRY = ChatColor.DARK_BLUE.toString();
+    private static final String DEATHS_ENTRY = ChatColor.DARK_GREEN.toString();
+    private static final String PLAYTIME_ENTRY = ChatColor.DARK_AQUA.toString();
+    private static final String BOTTOM_ENTRY = ChatColor.DARK_RED.toString();
 
     private final Map<UUID, Scoreboard> playerBoards = new HashMap<>();
     private final Map<UUID, Scoreboard> previousBoards = new HashMap<>();
@@ -33,6 +36,7 @@ public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        migrateOldDefaults();
         getServer().getPluginManager().registerEvents(this, this);
 
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -43,7 +47,7 @@ public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
         updateTask = Bukkit.getScheduler().runTaskTimer(this,
                 () -> Bukkit.getOnlinePlayers().forEach(this::updateBoard), 20L, interval);
 
-        getLogger().info("ScoreBoard enabled.");
+        getLogger().info("VOID SMP scoreboard enabled.");
     }
 
     @Override
@@ -93,31 +97,46 @@ public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
         Objective objective = board.registerNewObjective(
                 OBJECTIVE_NAME,
                 "dummy",
-                colorize(getConfig().getString("server-name", "&6&lVoidSMP"))
+                colorize(getConfig().getString("server-name", "&c&lVOID SMP"))
         );
         objective.setDisplaySlot(DisplaySlot.SIDEBAR);
 
-        addLine(board, objective, "sb_kills", KILLS_ENTRY, 3,
+        addStaticLine(board, objective, "sb_top", TOP_ENTRY, 5, "&c┏━━━━━━━━━━━━━━━━━━┓");
+
+        addDynamicLine(board, objective, "sb_kills", KILLS_ENTRY, 4,
                 getConfig().getString("labels.kills", "&fУбийства: "),
-                getConfig().getString("values.kills", "&a"), "0");
-        addLine(board, objective, "sb_deaths", DEATHS_ENTRY, 2,
+                getConfig().getString("values.kills", "&e"), "0");
+
+        addDynamicLine(board, objective, "sb_deaths", DEATHS_ENTRY, 3,
                 getConfig().getString("labels.deaths", "&fСмерти: "),
                 getConfig().getString("values.deaths", "&c"), "0");
-        addLine(board, objective, "sb_playtime", PLAYTIME_ENTRY, 1,
-                getConfig().getString("labels.playtime", "&fНаигранно: "),
-                getConfig().getString("values.playtime", "&e"), "0м");
+
+        addDynamicLine(board, objective, "sb_playtime", PLAYTIME_ENTRY, 2,
+                getConfig().getString("labels.playtime", "&fНаиграно: "),
+                getConfig().getString("values.playtime", "&b"), "0м");
+
+        addStaticLine(board, objective, "sb_bottom", BOTTOM_ENTRY, 1, "&c┗━━━━━━━━━━━━━━━━━━┛");
 
         playerBoards.put(id, board);
         player.setScoreboard(board);
         updateBoard(player);
     }
 
-    private void addLine(Scoreboard board, Objective objective, String teamName, String entry,
-                         int score, String label, String valueColor, String initialValue) {
+    private void addStaticLine(Scoreboard board, Objective objective, String teamName,
+                               String entry, int score, String text) {
         Team team = board.registerNewTeam(teamName);
         team.addEntry(entry);
-        team.setPrefix(colorize(label));
-        team.setSuffix(colorize(valueColor) + initialValue);
+        team.setPrefix(colorize(text));
+        objective.getScore(entry).setScore(score);
+    }
+
+    private void addDynamicLine(Scoreboard board, Objective objective, String teamName,
+                                String entry, int score, String label,
+                                String valueColor, String initialValue) {
+        Team team = board.registerNewTeam(teamName);
+        team.addEntry(entry);
+        team.setPrefix(colorize("&c┃ ") + colorize(label));
+        team.setSuffix(colorize(valueColor) + initialValue + colorize(" &c┃"));
         objective.getScore(entry).setScore(score);
     }
 
@@ -138,9 +157,12 @@ public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
         int deathCount = player.getStatistic(Statistic.DEATHS);
         long totalSeconds = Math.max(0L, player.getStatistic(Statistic.PLAY_ONE_MINUTE)) / 20L;
 
-        kills.setSuffix(colorize(getConfig().getString("values.kills", "&a")) + killCount);
-        deaths.setSuffix(colorize(getConfig().getString("values.deaths", "&c")) + deathCount);
-        playtime.setSuffix(colorize(getConfig().getString("values.playtime", "&e")) + formatPlaytime(totalSeconds));
+        kills.setSuffix(colorize(getConfig().getString("values.kills", "&e"))
+                + killCount + colorize(" &c┃"));
+        deaths.setSuffix(colorize(getConfig().getString("values.deaths", "&c"))
+                + deathCount + colorize(" &c┃"));
+        playtime.setSuffix(colorize(getConfig().getString("values.playtime", "&b"))
+                + formatPlaytime(totalSeconds) + colorize(" &c┃"));
     }
 
     private String formatPlaytime(long totalSeconds) {
@@ -155,6 +177,31 @@ public final class ScoreBoardPlugin extends JavaPlugin implements Listener {
             return hours + "ч " + minutes + "м";
         }
         return minutes + "м";
+    }
+
+    private void migrateOldDefaults() {
+        boolean changed = false;
+
+        if ("&6&lVoidSMP".equals(getConfig().getString("server-name"))) {
+            getConfig().set("server-name", "&c&lVOID SMP");
+            changed = true;
+        }
+        if ("&fНаигранно: ".equals(getConfig().getString("labels.playtime"))) {
+            getConfig().set("labels.playtime", "&fНаиграно: ");
+            changed = true;
+        }
+        if ("&a".equals(getConfig().getString("values.kills"))) {
+            getConfig().set("values.kills", "&e");
+            changed = true;
+        }
+        if ("&e".equals(getConfig().getString("values.playtime"))) {
+            getConfig().set("values.playtime", "&b");
+            changed = true;
+        }
+
+        if (changed) {
+            saveConfig();
+        }
     }
 
     private String colorize(String text) {
