@@ -1,9 +1,9 @@
 name: Hub
-version: 1.3.0
+version: 1.4.0
 main: ru.essde.hub.HubPlugin
 api-version: '1.21'
 author: essde342-bit
-description: Separate single-block authentication platform and protected void hub
+description: VOID hub with generated spawn island and protected authentication world
 softdepend: [AuthMe]
 
 commands:
