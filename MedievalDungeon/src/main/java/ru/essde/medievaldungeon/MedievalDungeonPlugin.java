@@ -112,7 +112,7 @@ public final class MedievalDungeonPlugin extends JavaPlugin
             for (int z = -5; z <= 5; z++) {
                 for (int y = 1; y <= 10; y++) {
                     Block block = blockAt(origin, baseY, facing, x, y, z);
-                    if (!block.isPassable() && !block.getType().isReplaceable()) {
+                    if (!block.isPassable()) {
                         return false;
                     }
                 }
