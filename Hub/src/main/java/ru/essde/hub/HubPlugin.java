@@ -74,6 +74,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private YamlConfiguration inventoryData;
     private File locationFile;
     private YamlConfiguration locationData;
+    private File structureFile;
+    private YamlConfiguration structureData;
     private static final String MENU_TITLE = "§8Выбор сервера";
     private static final int COMPASS_SLOT = 4;
 
@@ -83,6 +85,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         loadSettings();
         loadInventoryData();
         loadLastLocationData();
+        loadStructureData();
 
         World existing = Bukkit.getWorld(worldName);
         if (existing == null) {
@@ -165,6 +168,19 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private void loadLastLocationData() {
         locationFile = new File(getDataFolder(), "last-locations.yml");
         locationData = YamlConfiguration.loadConfiguration(locationFile);
+    }
+
+    private void loadStructureData() {
+        structureFile = new File(getDataFolder(), "structure.yml");
+        structureData = YamlConfiguration.loadConfiguration(structureFile);
+    }
+
+    private void saveStructureData() {
+        try {
+            structureData.save(structureFile);
+        } catch (IOException exception) {
+            getLogger().severe("Не удалось сохранить состояние постройки хаба: " + exception.getMessage());
+        }
     }
 
     private void saveLastLocation(Player player) {
@@ -258,15 +274,60 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         hubWorld.setGameRule(GameRule.DO_MOB_SPAWNING, false);
         hubWorld.setGameRule(GameRule.DO_FIRE_TICK, false);
 
-        Chunk spawnChunk = hubWorld.getChunkAt(0, 0);
-        spawnChunk.load(true);
+        Location spawn = getHubSpawn();
+        int centerX = (int) Math.floor(spawn.getX());
+        int centerZ = (int) Math.floor(spawn.getZ());
 
-        // Создаёт единственный стартовый блок, если на его месте пустота.
-        if (hubWorld.getBlockAt(0, platformY, 0).getType().isAir()) {
-            hubWorld.getBlockAt(0, platformY, 0).setType(platformMaterial, false);
+        if (getConfig().getBoolean("structure.enabled", true)
+                && !structureData.getBoolean("void-hub-v1.generated", false)) {
+            if (isHubStructureAreaAvailable(centerX, centerZ)) {
+                try {
+                    HubStructureBuilder.build(hubWorld, centerX, centerZ, platformY);
+                    structureData.set("void-hub-v1.generated", true);
+                    saveStructureData();
+                    getLogger().info("Постройка VOID-хаба успешно создана.");
+                } catch (RuntimeException exception) {
+                    getLogger().severe("Не удалось построить VOID-хаб: " + exception.getMessage());
+                    exception.printStackTrace();
+                }
+            } else {
+                getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
+                        + "Существующий мир не изменён.");
+            }
         }
 
-        hubWorld.setSpawnLocation(getHubSpawn());
+        Chunk spawnChunk = hubWorld.getChunkAt(spawn);
+        spawnChunk.load(true);
+
+        // Резервная платформа на случай, если генерация постройки отключена.
+        if (hubWorld.getBlockAt(centerX, platformY, centerZ).getType().isAir()) {
+            hubWorld.getBlockAt(centerX, platformY, centerZ).setType(platformMaterial, false);
+        }
+
+        hubWorld.setSpawnLocation(spawn);
+    }
+
+    private boolean isHubStructureAreaAvailable(int centerX, int centerZ) {
+        int minY = Math.max(hubWorld.getMinHeight(), platformY - 7);
+        int maxY = Math.min(hubWorld.getMaxHeight() - 1, platformY + 22);
+
+        // Разрешаем только старую платформу, которую создавал сам Hub 1.3.0.
+        // Любые другие блоки означают, что в области уже может быть чужая постройка.
+        for (int x = -46; x <= 46; x++) {
+            for (int z = -46; z <= 46; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    Material type = hubWorld.getBlockAt(centerX + x, y, centerZ + z).getType();
+                    if (type.isAir()) {
+                        continue;
+                    }
+                    if (y == platformY && type == platformMaterial) {
+                        continue;
+                    }
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private Location getHubSpawn() {
