@@ -46,22 +46,83 @@ public final class MedievalDungeonPlugin extends JavaPlugin
             return true;
         }
 
-        if (args.length != 1 || !args[0].equalsIgnoreCase("spawn")) {
-            player.sendMessage(ChatColor.YELLOW + "Использование: /dungeon spawn");
+        if (args.length != 1) {
+            player.sendMessage(ChatColor.YELLOW + "Использование: /dungeon spawn или /dungeon tower");
             return true;
         }
 
-        spawnHouse(player);
+        if (args[0].equalsIgnoreCase("spawn")) {
+            spawnHouse(player);
+        } else if (args[0].equalsIgnoreCase("tower")) {
+            spawnTower(player);
+        } else {
+            player.sendMessage(ChatColor.YELLOW + "Использование: /dungeon spawn или /dungeon tower");
+        }
         return true;
     }
 
     @Override
     public List<String> onTabComplete(
             CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1 && "spawn".startsWith(args[0].toLowerCase())) {
-            return List.of("spawn");
+        if (args.length == 1) {
+            String prefix = args[0].toLowerCase();
+            return List.of("spawn", "tower").stream()
+                    .filter(option -> option.startsWith(prefix)).toList();
         }
         return List.of();
+    }
+
+
+    private void spawnTower(Player player) {
+        Location playerLocation = player.getLocation();
+        World world = playerLocation.getWorld();
+        if (world == null) {
+            player.sendMessage(ChatColor.RED + "Не удалось определить мир.");
+            return;
+        }
+
+        BlockFace facing = player.getFacing().getOppositeFace();
+        int centerX = playerLocation.getBlockX() + player.getFacing().getModX() * 10;
+        int centerZ = playerLocation.getBlockZ() + player.getFacing().getModZ() * 10;
+        int baseY = world.getHighestBlockYAt(centerX, centerZ);
+        Block ground = world.getBlockAt(centerX, baseY, centerZ);
+        Location origin = new Location(world, centerX, baseY + 1, centerZ);
+
+        if (!ground.getType().isSolid() || ground.getType().name().endsWith("_LEAVES")) {
+            player.sendMessage(ChatColor.RED + "Для башни нужна площадка с твёрдой землёй.");
+            return;
+        }
+        if (baseY < world.getMinHeight() + 1
+                || baseY + TowerBuilder.HEIGHT >= world.getMaxHeight()) {
+            player.sendMessage(ChatColor.RED + "Здесь недостаточно места по высоте для башни.");
+            return;
+        }
+
+        if (!hasTowerClearance(origin, baseY, facing)) {
+            player.sendMessage(ChatColor.RED
+                    + "Для башни нужна свободная площадка примерно 15 на 15 блоков и 34 блока высоты.");
+            return;
+        }
+
+        TowerBuilder.build(origin, baseY, facing);
+        player.sendMessage(ChatColor.GOLD + "Крепость-башня возведена! "
+                + ChatColor.GRAY + "Три этажа, четыре угловые башенки и высокая крыша.");
+    }
+
+    private boolean hasTowerClearance(Location origin, int baseY, BlockFace facing) {
+        World world = origin.getWorld();
+        if (world == null) return false;
+
+        for (int x = -TowerBuilder.RADIUS; x <= TowerBuilder.RADIUS; x++) {
+            for (int z = -TowerBuilder.RADIUS; z <= TowerBuilder.RADIUS; z++) {
+                for (int y = 1; y <= TowerBuilder.HEIGHT; y++) {
+                    if (!blockAt(origin, baseY, facing, x, y, z).isPassable()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private void spawnHouse(Player player) {
