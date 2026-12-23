@@ -11,7 +11,7 @@
     </parent>
     <artifactId>hub</artifactId>
     <name>Hub</name>
-    <description>Void hub and single-block authentication platform with admin-only building</description>
+    <description>VOID hub island generator and protected authentication platform</description>
     <dependencies>
         <dependency>
             <groupId>io.papermc.paper</groupId>
@@ -21,7 +21,7 @@
         </dependency>
     </dependencies>
     <build>
-        <finalName>Hub-1.3.0</finalName>
+        <finalName>Hub-1.4.0</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
