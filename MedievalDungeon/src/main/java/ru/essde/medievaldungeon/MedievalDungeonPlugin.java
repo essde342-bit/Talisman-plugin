@@ -72,22 +72,34 @@ public final class MedievalDungeonPlugin extends JavaPlugin
             return;
         }
 
-        int baseY = playerLocation.getBlockY() - 1;
+        BlockFace playerFacing = player.getFacing();
+        int centerX = playerLocation.getBlockX() + playerFacing.getModX() * 8;
+        int centerZ = playerLocation.getBlockZ() + playerFacing.getModZ() * 8;
+        int baseY = world.getHighestBlockYAt(centerX, centerZ);
+        Location buildOrigin = new Location(world, centerX, baseY + 1, centerZ);
+        Block ground = world.getBlockAt(centerX, baseY, centerZ);
+
+        if (!ground.getType().isSolid() || ground.getType().name().endsWith("_LEAVES")) {
+            player.sendMessage(ChatColor.RED
+                    + "Перед тобой нужна ровная площадка с твёрдой землёй.");
+            return;
+        }
         if (baseY < world.getMinHeight() + 1 || baseY + 10 >= world.getMaxHeight()) {
             player.sendMessage(ChatColor.RED + "Здесь недостаточно места по высоте для домика.");
             return;
         }
 
-        BlockFace facing = player.getFacing();
-        if (!hasClearance(playerLocation, baseY, facing)) {
+        // Разворачиваем фасад и дверь к игроку.
+        BlockFace houseFacing = playerFacing.getOppositeFace();
+        if (!hasClearance(buildOrigin, baseY, houseFacing)) {
             player.sendMessage(ChatColor.RED
-                    + "Вокруг слишком много блоков. Освободи площадку примерно 11 на 11 блоков.");
+                    + "Впереди слишком много блоков. Освободи площадку примерно 11 на 11 блоков.");
             return;
         }
 
-        buildHouse(playerLocation, baseY, facing);
+        buildHouse(buildOrigin, baseY, houseFacing);
         player.sendMessage(ChatColor.GOLD + "Средневековый дом-данж создан! "
-                + ChatColor.GRAY + "Он построен перед тобой.");
+                + ChatColor.GRAY + "Он появился впереди, вход обращён к тебе.");
     }
 
     private boolean hasClearance(Location origin, int baseY, BlockFace facing) {
