@@ -185,13 +185,7 @@ Resource Pack находится в RustWeapons/resource-pack. В нём для 
 
     mvn --batch-mode clean package
 
-GitHub Actions собирает семь JAR:
-- TalismanPlugin-1.0.0
-- CombatSystem-1.0.0
-- RTAccess-1.0.0
-- CorpsePlugin-1.0.0
-- CratePlugin-1.0.0
-- RTMap-1.0.0\n- RustWeapons-1.0.0\n- HazmatSuit-1.0.0\n- RustWeapons-ResourcePack.zip
+Сборка Maven создаёт отдельный JAR для каждого модуля. Новый модуль формирует файл `MedievalDungeon-1.0.0.jar`.
 
 ## Установка
 
