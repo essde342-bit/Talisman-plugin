@@ -1,0 +1,16 @@
+name: MedievalDungeon
+version: 1.0.0
+main: ru.essde.medievaldungeon.MedievalDungeonPlugin
+api-version: '1.21'
+author: essde342-bit
+description: Spawns a small medieval dungeon house with /dungeon spawn
+commands:
+  dungeon:
+    description: Создать небольшой средневековый дом-данж
+    usage: /dungeon spawn
+    aliases: [mdungeon]
+    permission: medievaldungeon.spawn
+permissions:
+  medievaldungeon.spawn:
+    description: Позволяет создавать средневековый дом-данж
+    default: op
