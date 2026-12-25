@@ -61,6 +61,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
+// Hub 1.5.0: supports the queued large-world structure generator.
 public final class HubPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private World hubWorld;
     private World authWorld;
