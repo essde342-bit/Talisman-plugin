@@ -15,9 +15,15 @@ import java.util.Objects;
  * иначе Bukkit API выбросит исключение или приведёт к порче мира.
  */
 final class HubStructureBuilder {
+    // Horizontal scaling expands the layout by 50% while preserving a solid floor.
+    private static final double HORIZONTAL_SCALE = 1.5;
+    private static final double VERTICAL_SCALE = 1.25;
     private static final int ISLAND_RADIUS = 28;
     private static final int TOWER_DISTANCE = 39;
-    private static final int CHUNK_LOAD_RANGE = 48;
+    private static final int CHUNK_LOAD_RANGE = 76;
+    private static final int LEGACY_CLEAR_RANGE = 48;
+    private static final int BEACON_OFFSET_X = 0;
+    private static final int BEACON_OFFSET_Z = -18;
 
     private final World world;
     private final int centerX;
@@ -29,6 +35,34 @@ final class HubStructureBuilder {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.baseY = baseY;
+    }
+
+    static void clearPreviousStructure(World world, int centerX, int centerZ, int baseY) {
+        Objects.requireNonNull(world, "world");
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("HubStructureBuilder.clearPreviousStructure must run on the main server thread");
+        }
+
+        int minChunkX = (centerX - LEGACY_CLEAR_RANGE) >> 4;
+        int maxChunkX = (centerX + LEGACY_CLEAR_RANGE) >> 4;
+        int minChunkZ = (centerZ - LEGACY_CLEAR_RANGE) >> 4;
+        int maxChunkZ = (centerZ + LEGACY_CLEAR_RANGE) >> 4;
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                world.getChunkAt(chunkX, chunkZ);
+            }
+        }
+
+        // The v1 generator occupied only this bounded area. Clear it before placing v2.
+        int minY = Math.max(world.getMinHeight(), baseY - 7);
+        int maxY = Math.min(world.getMaxHeight() - 1, baseY + 22);
+        for (int x = -LEGACY_CLEAR_RANGE; x <= LEGACY_CLEAR_RANGE; x++) {
+            for (int z = -LEGACY_CLEAR_RANGE; z <= LEGACY_CLEAR_RANGE; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    world.getBlockAt(centerX + x, y, centerZ + z).setType(Material.AIR, false);
+                }
+            }
+        }
     }
 
     static void build(World world, int centerX, int centerZ, int baseY) {
@@ -119,12 +153,15 @@ final class HubStructureBuilder {
      * Стоит в центре острова и служит ориентиром, виден с мостов и башен.
      */
     private void buildCentralBeacon() {
-        set(0, baseY, 0, Material.CYAN_CONCRETE);
+        // Move the decorative beacon away from the exact spawn block (center of the island).
+        int x = BEACON_OFFSET_X;
+        int z = BEACON_OFFSET_Z;
+        set(x, baseY, z, Material.CYAN_CONCRETE);
         for (int height = 1; height <= 3; height++) {
-            set(0, baseY + height, 0, Material.POLISHED_BLACKSTONE_BRICKS);
+            set(x, baseY + height, z, Material.POLISHED_BLACKSTONE_BRICKS);
         }
-        set(0, baseY + 4, 0, Material.SEA_LANTERN);
-        set(0, baseY + 5, 0, Material.CYAN_STAINED_GLASS);
+        set(x, baseY + 4, z, Material.SEA_LANTERN);
+        set(x, baseY + 5, z, Material.CYAN_STAINED_GLASS);
     }
 
     private boolean isBridgeOpening(int x, int z) {
@@ -339,15 +376,46 @@ final class HubStructureBuilder {
     }
 
     private void set(int relativeX, int y, int relativeZ, Material material) {
-        world.getBlockAt(centerX + relativeX, y, centerZ + relativeZ).setType(material, false);
+        // Rasterize each original block into a contiguous scaled cuboid. This keeps the
+        // enlarged island and bridges solid instead of leaving gaps between scaled points.
+        int minX = (int) Math.floor(relativeX * HORIZONTAL_SCALE);
+        int maxX = (int) Math.floor((relativeX + 1) * HORIZONTAL_SCALE) - 1;
+        int minZ = (int) Math.floor(relativeZ * HORIZONTAL_SCALE);
+        int maxZ = (int) Math.floor((relativeZ + 1) * HORIZONTAL_SCALE) - 1;
+
+        int relativeY = y - baseY;
+        int minY = baseY + (int) Math.floor(relativeY * VERTICAL_SCALE);
+        int maxY = baseY + (int) Math.floor((relativeY + 1) * VERTICAL_SCALE) - 1;
+
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockY = minY; blockY <= maxY; blockY++) {
+                for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                    world.getBlockAt(centerX + blockX, blockY, centerZ + blockZ).setType(material, false);
+                }
+            }
+        }
     }
 
     /**
      * Листва с persistent=true: иначе без бревна рядом она опадает через случайные тики.
      */
     private void setLeaves(int relativeX, int y, int relativeZ) {
-        Leaves leaves = (Leaves) Material.DARK_OAK_LEAVES.createBlockData();
-        leaves.setPersistent(true);
-        world.getBlockAt(centerX + relativeX, y, centerZ + relativeZ).setBlockData(leaves, false);
+        int minX = (int) Math.floor(relativeX * HORIZONTAL_SCALE);
+        int maxX = (int) Math.floor((relativeX + 1) * HORIZONTAL_SCALE) - 1;
+        int minZ = (int) Math.floor(relativeZ * HORIZONTAL_SCALE);
+        int maxZ = (int) Math.floor((relativeZ + 1) * HORIZONTAL_SCALE) - 1;
+        int relativeY = y - baseY;
+        int minY = baseY + (int) Math.floor(relativeY * VERTICAL_SCALE);
+        int maxY = baseY + (int) Math.floor((relativeY + 1) * VERTICAL_SCALE) - 1;
+
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockY = minY; blockY <= maxY; blockY++) {
+                for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                    Leaves leaves = (Leaves) Material.DARK_OAK_LEAVES.createBlockData();
+                    leaves.setPersistent(true);
+                    world.getBlockAt(centerX + blockX, blockY, centerZ + blockZ).setBlockData(leaves, false);
+                }
+            }
+        }
     }
 }
