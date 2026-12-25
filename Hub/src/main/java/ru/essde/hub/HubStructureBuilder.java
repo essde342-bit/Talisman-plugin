@@ -1,15 +1,23 @@
 package ru.essde.hub;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.data.type.Leaves;
+
+import java.util.Objects;
 
 /**
- * Builds the permanent VOID hub island in the plugin-owned void world.
- * The design is original and uses a dark stone palette with cyan lighting.
+ * Строит постоянный VOID-хаб на острове в отдельном мире плагина.
+ * Палитра: тёмный камень + циановая подсветка.
+ *
+ * ВАЖНО: метод build() должен вызываться только из главного потока сервера,
+ * иначе Bukkit API выбросит исключение или приведёт к порче мира.
  */
 final class HubStructureBuilder {
     private static final int ISLAND_RADIUS = 28;
     private static final int TOWER_DISTANCE = 39;
+    private static final int CHUNK_LOAD_RANGE = 48;
 
     private final World world;
     private final int centerX;
@@ -24,9 +32,14 @@ final class HubStructureBuilder {
     }
 
     static void build(World world, int centerX, int centerZ, int baseY) {
+        Objects.requireNonNull(world, "world");
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("HubStructureBuilder.build must run on the main server thread");
+        }
         HubStructureBuilder builder = new HubStructureBuilder(world, centerX, centerZ, baseY);
         builder.loadBuildChunks();
         builder.buildMainIsland();
+        builder.buildCentralBeacon();
         builder.buildBridgesAndTowers();
         builder.buildGardens();
         builder.buildFloatingRing();
@@ -34,14 +47,15 @@ final class HubStructureBuilder {
     }
 
     private void loadBuildChunks() {
-        int minChunkX = (centerX - 48) >> 4;
-        int maxChunkX = (centerX + 48) >> 4;
-        int minChunkZ = (centerZ - 48) >> 4;
-        int maxChunkZ = (centerZ + 48) >> 4;
+        int minChunkX = (centerX - CHUNK_LOAD_RANGE) >> 4;
+        int maxChunkX = (centerX + CHUNK_LOAD_RANGE) >> 4;
+        int minChunkZ = (centerZ - CHUNK_LOAD_RANGE) >> 4;
+        int maxChunkZ = (centerZ + CHUNK_LOAD_RANGE) >> 4;
 
+        // getChunkAt() already loads the chunk synchronously, so no extra load() call is needed.
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                world.getChunkAt(chunkX, chunkZ).load(true);
+                world.getChunkAt(chunkX, chunkZ);
             }
         }
     }
@@ -50,15 +64,11 @@ final class HubStructureBuilder {
         for (int x = -ISLAND_RADIUS; x <= ISLAND_RADIUS; x++) {
             for (int z = -ISLAND_RADIUS; z <= ISLAND_RADIUS; z++) {
                 int distanceSquared = x * x + z * z;
-                if (distanceSquared > ISLAND_RADIUS * ISLAND_RADIUS) {
-                    continue;
-                }
+                if (distanceSquared > ISLAND_RADIUS * ISLAND_RADIUS) continue;
 
                 Material floor;
                 if (distanceSquared >= 25 * 25) {
-                    floor = ((x + z) & 1) == 0
-                            ? Material.POLISHED_BLACKSTONE_BRICKS
-                            : Material.POLISHED_BASALT;
+                    floor = ((x + z) & 1) == 0 ? Material.POLISHED_BLACKSTONE_BRICKS : Material.POLISHED_BASALT;
                 } else if (distanceSquared >= 22 * 22 && ((x - z) & 3) == 0) {
                     floor = Material.CYAN_TERRACOTTA;
                 } else if (distanceSquared >= 9 * 9 && distanceSquared <= 10 * 10) {
@@ -74,36 +84,27 @@ final class HubStructureBuilder {
             }
         }
 
-        // A stepped underside makes the platform look like a floating island.
+        // Подводная часть острова: каждый слой меньше предыдущего, поэтому остров выглядит «сужающимся вниз».
         Material[] underside = {
-                Material.BLACKSTONE,
-                Material.DEEPSLATE_BRICKS,
-                Material.POLISHED_BLACKSTONE,
-                Material.COBBLED_DEEPSLATE,
-                Material.BLACKSTONE
+                Material.BLACKSTONE, Material.DEEPSLATE_BRICKS, Material.POLISHED_BLACKSTONE,
+                Material.COBBLED_DEEPSLATE, Material.BLACKSTONE
         };
         for (int layer = 1; layer <= underside.length; layer++) {
             fillCircle(layer, ISLAND_RADIUS - layer * 3, underside[layer - 1]);
         }
 
-        // Low perimeter railing, with four open passages for the bridges.
+        // Ограждение по краю острова (кроме въездов на мосты).
         for (int x = -ISLAND_RADIUS; x <= ISLAND_RADIUS; x++) {
             for (int z = -ISLAND_RADIUS; z <= ISLAND_RADIUS; z++) {
                 int distanceSquared = x * x + z * z;
-                if (distanceSquared < 26 * 26 || distanceSquared > ISLAND_RADIUS * ISLAND_RADIUS) {
-                    continue;
-                }
-                if (isBridgeOpening(x, z)) {
-                    continue;
-                }
-                Material rail = ((x + z) & 3) == 0
-                        ? Material.SEA_LANTERN
-                        : Material.POLISHED_BLACKSTONE_BRICKS;
+                if (distanceSquared < 26 * 26 || distanceSquared > ISLAND_RADIUS * ISLAND_RADIUS) continue;
+                if (isBridgeOpening(x, z)) continue;
+                Material rail = ((x + z) & 3) == 0 ? Material.SEA_LANTERN : Material.POLISHED_BLACKSTONE_BRICKS;
                 set(x, baseY + 1, z, rail);
             }
         }
 
-        // The VOID mark is drawn directly into the spawn plaza floor.
+        // Циановая «стрелка» к южной части острова.
         for (int step = 0; step <= 7; step++) {
             int side = 7 - step;
             set(-side, baseY, -4 + step, Material.CYAN_CONCRETE);
@@ -111,6 +112,19 @@ final class HubStructureBuilder {
         }
         set(0, baseY, 4, Material.SEA_LANTERN);
         set(0, baseY, 5, Material.CYAN_CONCRETE);
+    }
+
+    /**
+     * Центральный маяк: небольшой постамент с фонарём наверху.
+     * Стоит в центре острова и служит ориентиром, виден с мостов и башен.
+     */
+    private void buildCentralBeacon() {
+        set(0, baseY, 0, Material.CYAN_CONCRETE);
+        for (int height = 1; height <= 3; height++) {
+            set(0, baseY + height, 0, Material.POLISHED_BLACKSTONE_BRICKS);
+        }
+        set(0, baseY + 4, 0, Material.SEA_LANTERN);
+        set(0, baseY + 5, 0, Material.CYAN_STAINED_GLASS);
     }
 
     private boolean isBridgeOpening(int x, int z) {
@@ -123,7 +137,6 @@ final class HubStructureBuilder {
         buildBridge(0, 1);
         buildBridge(-1, 0);
         buildBridge(1, 0);
-
         buildTower(0, -TOWER_DISTANCE, 0, 1);
         buildTower(0, TOWER_DISTANCE, 0, -1);
         buildTower(-TOWER_DISTANCE, 0, 1, 0);
@@ -135,22 +148,14 @@ final class HubStructureBuilder {
             for (int width = -4; width <= 4; width++) {
                 int x = directionX != 0 ? directionX * distance : width;
                 int z = directionZ != 0 ? directionZ * distance : width;
-
-                Material path = Math.abs(width) == 0
-                        ? Material.POLISHED_DEEPSLATE
-                        : ((distance + width) & 3) == 0
-                                ? Material.CYAN_TERRACOTTA
-                                : Material.DEEPSLATE_TILES;
+                Material path = Math.abs(width) == 0 ? Material.POLISHED_DEEPSLATE
+                        : ((distance + width) & 3) == 0 ? Material.CYAN_TERRACOTTA : Material.DEEPSLATE_TILES;
                 set(x, baseY, z, path);
-
                 if (Math.abs(width) == 4) {
                     set(x, baseY + 1, z, Material.POLISHED_BLACKSTONE_BRICKS);
-                    if (distance % 4 == 1) {
-                        set(x, baseY + 2, z, Material.SEA_LANTERN);
-                    }
+                    if (distance % 4 == 1) set(x, baseY + 2, z, Material.SEA_LANTERN);
                 }
             }
-
             if (distance % 4 == 1) {
                 int lampX = directionX != 0 ? directionX * distance : 0;
                 int lampZ = directionZ != 0 ? directionZ * distance : 0;
@@ -160,34 +165,26 @@ final class HubStructureBuilder {
     }
 
     private void buildTower(int towerX, int towerZ, int inwardX, int inwardZ) {
+        // Нижний ярус: стены высотой 8 с дверью и окнами.
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
                 set(towerX + x, baseY, towerZ + z, Material.POLISHED_BLACKSTONE_BRICKS);
-
                 boolean edge = Math.abs(x) == 5 || Math.abs(z) == 5;
-                if (!edge) {
-                    continue;
-                }
-
+                if (!edge) continue;
                 for (int height = 1; height <= 8; height++) {
                     boolean corner = Math.abs(x) == 5 && Math.abs(z) == 5;
                     boolean doorway = isTowerDoor(x, z, inwardX, inwardZ) && height <= 3;
-                    if (doorway) {
-                        continue;
-                    }
-
+                    if (doorway) continue;
                     boolean window = !corner && height >= 3 && height <= 6
                             && ((x == 0 && Math.abs(z) == 5) || (z == 0 && Math.abs(x) == 5));
-                    Material wall = corner
-                            ? Material.POLISHED_BLACKSTONE
-                            : window ? Material.LIGHT_BLUE_STAINED_GLASS
-                            : Material.POLISHED_BLACKSTONE_BRICKS;
+                    Material wall = corner ? Material.POLISHED_BLACKSTONE
+                            : window ? Material.LIGHT_BLUE_STAINED_GLASS : Material.POLISHED_BLACKSTONE_BRICKS;
                     set(towerX + x, baseY + height, towerZ + z, wall);
                 }
             }
         }
 
-        // Upper lantern room.
+        // Верхний ярус.
         for (int x = -4; x <= 4; x++) {
             for (int z = -4; z <= 4; z++) {
                 if (Math.abs(x) == 4 || Math.abs(z) == 4) {
@@ -202,20 +199,19 @@ final class HubStructureBuilder {
             }
         }
 
+        // Кольцевая крыша в несколько слоёв.
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
-                if (Math.max(Math.abs(x), Math.abs(z)) == 5) {
+                if (Math.max(Math.abs(x), Math.abs(z)) == 5)
                     set(towerX + x, baseY + 15, towerZ + z, Material.POLISHED_BLACKSTONE_BRICKS);
-                }
-                if (Math.max(Math.abs(x), Math.abs(z)) == 3) {
+                if (Math.max(Math.abs(x), Math.abs(z)) == 3)
                     set(towerX + x, baseY + 16, towerZ + z, Material.BLACKSTONE);
-                }
-                if (Math.max(Math.abs(x), Math.abs(z)) == 2) {
+                if (Math.max(Math.abs(x), Math.abs(z)) == 2)
                     set(towerX + x, baseY + 17, towerZ + z, Material.POLISHED_BLACKSTONE);
-                }
             }
         }
 
+        // Угловые колонны-шпили.
         for (int height = 15; height <= 19; height++) {
             for (int cornerX : new int[]{-5, 5}) {
                 for (int cornerZ : new int[]{-5, 5}) {
@@ -223,6 +219,11 @@ final class HubStructureBuilder {
                             height == 18 ? Material.SEA_LANTERN : Material.POLISHED_BLACKSTONE_BRICKS);
                 }
             }
+        }
+
+        // Центральная опора от земли до кристалла: без неё кристалл висел в воздухе.
+        for (int height = 1; height <= 17; height++) {
+            set(towerX, baseY + height, towerZ, Material.POLISHED_BLACKSTONE_BRICKS);
         }
         set(towerX, baseY + 18, towerZ, Material.SEA_LANTERN);
         set(towerX, baseY + 19, towerZ, Material.CYAN_STAINED_GLASS);
@@ -238,7 +239,6 @@ final class HubStructureBuilder {
         buildGarden(15, -15);
         buildGarden(-15, 15);
         buildGarden(15, 15);
-
         buildBench(-11, 0);
         buildBench(11, 0);
         buildBench(0, -11);
@@ -249,26 +249,21 @@ final class HubStructureBuilder {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 boolean edge = Math.abs(dx) == 4 || Math.abs(dz) == 4;
-                set(x + dx, baseY, z + dz,
-                        edge ? Material.POLISHED_BLACKSTONE_BRICKS : Material.MOSS_BLOCK);
+                set(x + dx, baseY, z + dz, edge ? Material.POLISHED_BLACKSTONE_BRICKS : Material.MOSS_BLOCK);
             }
         }
-
-        for (int height = 1; height <= 6; height++) {
-            set(x, baseY + height, z, Material.DARK_OAK_LOG);
-        }
-
+        for (int height = 1; height <= 6; height++) set(x, baseY + height, z, Material.DARK_OAK_LOG);
         for (int height = 4; height <= 8; height++) {
             int radius = height >= 7 ? 2 : 3;
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
-                    if (dx * dx + dz * dz <= radius * radius + 1) {
-                        set(x + dx, baseY + height, z + dz, Material.DARK_OAK_LEAVES);
-                    }
+                    if (dx * dx + dz * dz > radius * radius + 1) continue;
+                    // Не перекрываем ствол листвой, иначе он виден только до 3-го блока.
+                    boolean trunk = dx == 0 && dz == 0 && height <= 6;
+                    if (!trunk) setLeaves(x + dx, baseY + height, z + dz);
                 }
             }
         }
-
         set(x + 3, baseY + 1, z + 3, Material.SEA_LANTERN);
         set(x - 3, baseY + 1, z - 3, Material.SEA_LANTERN);
     }
@@ -286,21 +281,19 @@ final class HubStructureBuilder {
         for (int x = -11; x <= 11; x++) {
             for (int z = -11; z <= 11; z++) {
                 int distanceSquared = x * x + z * z;
-                if (distanceSquared >= 10 * 10 && distanceSquared <= 11 * 11) {
-                    set(x, ringY, z,
-                            ((x + z) & 3) == 0 ? Material.SEA_LANTERN : Material.POLISHED_BLACKSTONE_BRICKS);
-                }
-                if (distanceSquared >= 8 * 8 && distanceSquared < 9 * 9) {
+                // Стеклянная «вода» между радиусами 8 и 10, раньше был пустой зазор на 9–10.
+                if (distanceSquared >= 8 * 8 && distanceSquared < 10 * 10) {
                     set(x, ringY, z, Material.CYAN_STAINED_GLASS);
+                } else if (distanceSquared >= 10 * 10 && distanceSquared <= 11 * 11) {
+                    set(x, ringY, z, ((x + z) & 3) == 0
+                            ? Material.SEA_LANTERN : Material.POLISHED_BLACKSTONE_BRICKS);
                 }
             }
         }
-
         for (int[] point : new int[][]{{0, -10}, {0, 10}, {-10, 0}, {10, 0}}) {
             for (int height = 3; height < 16; height++) {
-                set(point[0], baseY + height, point[1], height % 4 == 0
-                        ? Material.SEA_LANTERN
-                        : Material.CHAIN);
+                set(point[0], baseY + height, point[1],
+                        height % 4 == 0 ? Material.SEA_LANTERN : Material.CHAIN);
             }
         }
     }
@@ -318,21 +311,17 @@ final class HubStructureBuilder {
             for (int dz = -4; dz <= 4; dz++) {
                 if (dx * dx + dz * dz <= 16) {
                     set(x + dx, islandY, z + dz, Material.MOSS_BLOCK);
-                    if (dx * dx + dz * dz >= 10) {
-                        set(x + dx, islandY - 1, z + dz, Material.BLACKSTONE);
-                    }
+                    if (dx * dx + dz * dz >= 10) set(x + dx, islandY - 1, z + dz, Material.BLACKSTONE);
                 }
             }
         }
-
-        for (int height = 1; height <= 4; height++) {
-            set(x, islandY + height, z, Material.DARK_OAK_LOG);
-        }
+        for (int height = 1; height <= 4; height++) set(x, islandY + height, z, Material.DARK_OAK_LOG);
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 if (dx * dx + dz * dz <= 5) {
-                    set(x + dx, islandY + 4, z + dz, Material.DARK_OAK_LEAVES);
-                    set(x + dx, islandY + 5, z + dz, Material.DARK_OAK_LEAVES);
+                    // Ствол на уровне +4 не перекрываем листвой.
+                    if (!(dx == 0 && dz == 0)) setLeaves(x + dx, islandY + 4, z + dz);
+                    setLeaves(x + dx, islandY + 5, z + dz);
                 }
             }
         }
@@ -344,14 +333,21 @@ final class HubStructureBuilder {
         int radiusSquared = radius * radius;
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                if (x * x + z * z <= radiusSquared) {
-                    set(x, y, z, material);
-                }
+                if (x * x + z * z <= radiusSquared) set(x, y, z, material);
             }
         }
     }
 
     private void set(int relativeX, int y, int relativeZ, Material material) {
         world.getBlockAt(centerX + relativeX, y, centerZ + relativeZ).setType(material, false);
+    }
+
+    /**
+     * Листва с persistent=true: иначе без бревна рядом она опадает через случайные тики.
+     */
+    private void setLeaves(int relativeX, int y, int relativeZ) {
+        Leaves leaves = (Leaves) Material.DARK_OAK_LEAVES.createBlockData();
+        leaves.setPersistent(true);
+        world.getBlockAt(centerX + relativeX, y, centerZ + relativeZ).setBlockData(leaves, false);
     }
 }
