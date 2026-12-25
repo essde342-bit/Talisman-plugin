@@ -297,7 +297,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                             + "Генерация выполняется постепенно по тикам.");
 
                     HubStructureBuilder.build(this, hubWorld, centerX, centerZ, platformY,
-                            legacyStructureGenerated, () -> {
+                            () -> {
                                 structureData.set("void-hub-v3.building", false);
                                 structureData.set("void-hub-v3.generated", true);
                                 saveStructureData();
