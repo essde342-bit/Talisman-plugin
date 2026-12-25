@@ -278,21 +278,28 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         int centerX = (int) Math.floor(spawn.getX());
         int centerZ = (int) Math.floor(spawn.getZ());
 
-        if (getConfig().getBoolean("structure.enabled", true)
-                && !structureData.getBoolean("void-hub-v1.generated", false)) {
-            if (isHubStructureAreaAvailable(centerX, centerZ)) {
-                try {
-                    HubStructureBuilder.build(hubWorld, centerX, centerZ, platformY);
-                    structureData.set("void-hub-v1.generated", true);
-                    saveStructureData();
-                    getLogger().info("Постройка VOID-хаба успешно создана.");
-                } catch (RuntimeException exception) {
-                    getLogger().severe("Не удалось построить VOID-хаб: " + exception.getMessage());
-                    exception.printStackTrace();
+        boolean legacyStructureGenerated = structureData.getBoolean("void-hub-v1.generated", false);
+        boolean enlargedStructureGenerated = structureData.getBoolean("void-hub-v2.generated", false);
+        if (getConfig().getBoolean("structure.enabled", true) && !enlargedStructureGenerated) {
+            try {
+                if (legacyStructureGenerated) {
+                    getLogger().warning("Обновление с VOID-хаба v1: старая автоматически созданная постройка "
+                            + "будет заменена увеличенной версией v2.");
+                    HubStructureBuilder.clearPreviousStructure(hubWorld, centerX, centerZ, platformY);
                 }
-            } else {
-                getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
-                        + "Существующий мир не изменён.");
+
+                if (legacyStructureGenerated || isHubStructureAreaAvailable(centerX, centerZ)) {
+                    HubStructureBuilder.build(hubWorld, centerX, centerZ, platformY);
+                    structureData.set("void-hub-v2.generated", true);
+                    saveStructureData();
+                    getLogger().info("Увеличенная постройка VOID-хаба v2 успешно создана.");
+                } else {
+                    getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
+                            + "Существующий мир не изменён.");
+                }
+            } catch (RuntimeException exception) {
+                getLogger().severe("Не удалось построить VOID-хаб: " + exception.getMessage());
+                exception.printStackTrace();
             }
         }
 
@@ -308,13 +315,12 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private boolean isHubStructureAreaAvailable(int centerX, int centerZ) {
-        int minY = Math.max(hubWorld.getMinHeight(), platformY - 7);
-        int maxY = Math.min(hubWorld.getMaxHeight() - 1, platformY + 22);
+        int minY = Math.max(hubWorld.getMinHeight(), platformY - 10);
+        int maxY = Math.min(hubWorld.getMaxHeight() - 1, platformY + 26);
 
-        // Разрешаем только старую платформу, которую создавал сам Hub 1.3.0.
-        // Любые другие блоки означают, что в области уже может быть чужая постройка.
-        for (int x = -46; x <= 46; x++) {
-            for (int z = -46; z <= 46; z++) {
+        // The enlarged v2 structure spans approximately 70 blocks from the center.
+        for (int x = -72; x <= 72; x++) {
+            for (int z = -72; z <= 72; z++) {
                 for (int y = minY; y <= maxY; y++) {
                     Material type = hubWorld.getBlockAt(centerX + x, y, centerZ + z).getType();
                     if (type.isAir()) {
