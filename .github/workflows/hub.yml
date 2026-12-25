@@ -25,7 +25,7 @@ jobs:
       - name: Upload Hub JAR
         uses: actions/upload-artifact@v4
         with:
-          name: Hub-1.4.1
-          path: Hub/target/Hub-1.4.1.jar
+          name: Hub-1.5.0
+          path: Hub/target/Hub-1.5.0.jar
           if-no-files-found: error
           retention-days: 30
