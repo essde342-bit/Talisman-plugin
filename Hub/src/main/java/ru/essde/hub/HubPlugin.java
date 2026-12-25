@@ -278,27 +278,36 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         int centerX = (int) Math.floor(spawn.getX());
         int centerZ = (int) Math.floor(spawn.getZ());
 
-        boolean legacyStructureGenerated = structureData.getBoolean("void-hub-v1.generated", false);
-        boolean enlargedStructureGenerated = structureData.getBoolean("void-hub-v2.generated", false);
-        if (getConfig().getBoolean("structure.enabled", true) && !enlargedStructureGenerated) {
-            try {
-                if (legacyStructureGenerated) {
-                    getLogger().warning("Обновление с VOID-хаба v1: старая автоматически созданная постройка "
-                            + "будет заменена увеличенной версией v2.");
-                    HubStructureBuilder.clearPreviousStructure(hubWorld, centerX, centerZ, platformY);
-                }
+        boolean legacyStructureGenerated = structureData.getBoolean("void-hub-v1.generated", false)
+                || structureData.getBoolean("void-hub-v2.generated", false);
+        boolean hugeStructureGenerated = structureData.getBoolean("void-hub-v3.generated", false);
+        boolean hugeStructureWasBuilding = structureData.getBoolean("void-hub-v3.building", false);
 
-                if (legacyStructureGenerated || isHubStructureAreaAvailable(centerX, centerZ)) {
-                    HubStructureBuilder.build(hubWorld, centerX, centerZ, platformY);
-                    structureData.set("void-hub-v2.generated", true);
+        if (getConfig().getBoolean("structure.enabled", true) && !hugeStructureGenerated) {
+            try {
+                // Если сервер перезапустился во время стройки, детерминированная генерация
+                // запускается заново: уже установленные блоки просто будут перезаписаны.
+                if (legacyStructureGenerated || hugeStructureWasBuilding
+                        || isHubStructureAreaAvailable(centerX, centerZ)) {
+                    structureData.set("void-hub-v3.building", true);
                     saveStructureData();
-                    getLogger().info("Увеличенная постройка VOID-хаба v2 успешно создана.");
+
+                    getLogger().info("Запущено поэтапное строительство огромного VOID-хаба. "
+                            + "Генерация выполняется постепенно по тикам.");
+
+                    HubStructureBuilder.build(this, hubWorld, centerX, centerZ, platformY,
+                            legacyStructureGenerated, () -> {
+                                structureData.set("void-hub-v3.building", false);
+                                structureData.set("void-hub-v3.generated", true);
+                                saveStructureData();
+                                getLogger().info("Огромный VOID-хаб полностью построен.");
+                            });
                 } else {
                     getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
                             + "Существующий мир не изменён.");
                 }
             } catch (RuntimeException exception) {
-                getLogger().severe("Не удалось построить VOID-хаб: " + exception.getMessage());
+                getLogger().severe("Не удалось запустить строительство VOID-хаба: " + exception.getMessage());
                 exception.printStackTrace();
             }
         }
