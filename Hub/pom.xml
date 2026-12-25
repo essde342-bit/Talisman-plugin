@@ -21,7 +21,7 @@
         </dependency>
     </dependencies>
     <build>
-        <finalName>Hub-1.5.0</finalName>
+        <finalName>Hub-1.5.1</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
