@@ -1,4 +1,5 @@
 name: Build Hub
+# Upload artifact matching Hub/pom.xml finalName.
 on:
   push:
     branches: ["main"]
