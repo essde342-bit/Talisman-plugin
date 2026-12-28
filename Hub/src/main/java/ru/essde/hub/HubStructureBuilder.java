@@ -84,7 +84,7 @@ final class HubStructureBuilder {
 
         rows(-PLAZA_RADIUS, PLAZA_RADIUS, this::buildFloorRow);
         rows(-MOUNTAIN_OUTER, MOUNTAIN_OUTER, this::buildMountainRow);
-        // A massive floating winter crown above the mountain rim.
+        // A massive floating winter crown above the mountain rim (Hub 1.5.5).
         rows(-RING_RADIUS, RING_RADIUS, this::buildSkyRingRow);
 
         // Four complete buildings facing the central square.
