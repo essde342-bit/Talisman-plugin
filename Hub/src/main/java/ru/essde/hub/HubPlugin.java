@@ -72,6 +72,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private int maxExpandRadius;
     private Material platformMaterial;
     private boolean structureBuilding;
+    private boolean hubWorldFresh;
 
     private File inventoryFile;
     private YamlConfiguration inventoryData;
@@ -91,6 +92,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         loadStructureData();
 
         World existing = Bukkit.getWorld(worldName);
+        hubWorldFresh = existing == null
+                && !new File(Bukkit.getWorldContainer(), worldName).exists();
         if (existing == null) {
             WorldCreator creator = new WorldCreator(worldName)
                     .environment(World.Environment.NORMAL)
@@ -307,7 +310,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             try {
                 // Если сервер перезапустился во время стройки, детерминированная генерация
                 // запускается заново: уже установленные блоки просто будут перезаписаны.
-                if (legacyStructureGenerated || hugeStructureWasBuilding
+                if (legacyStructureGenerated || hugeStructureWasBuilding || hubWorldFresh
                         || isHubStructureAreaAvailable(centerX, centerZ)) {
                     structureData.set("void-hub-v3.building", true);
                     saveStructureData();
@@ -659,10 +662,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         String configured = getConfig().getString("survival-world", "");
         if (configured != null && !configured.isBlank()) {
             World selected = Bukkit.getWorld(configured);
-            if (selected != null && !isHub(selected)) return selected;
+            if (selected != null && !isHub(selected) && !isAuthWorld(selected)) return selected;
         }
         World namedWorld = Bukkit.getWorld("world");
-        if (namedWorld != null && !isHub(namedWorld)) return namedWorld;
+        if (namedWorld != null && !isHub(namedWorld) && !isAuthWorld(namedWorld)) return namedWorld;
         return Bukkit.getWorlds().stream()
                 .filter(world -> !isHub(world) && !isAuthWorld(world))
                 .findFirst().orElse(null);
