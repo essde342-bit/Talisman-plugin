@@ -62,7 +62,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
-// Hub 1.5.2: queued generation and validated safe spawn.
+// Hub 1.5.3: cozy winter village, mountain ring and safe spawn.
 public final class HubPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private World hubWorld;
     private World authWorld;
