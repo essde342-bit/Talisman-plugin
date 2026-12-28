@@ -1006,7 +1006,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         if (structureBuilding) {
             Location from = event.getFrom();
             Location to = event.getTo();
-            if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
+            if (from.getWorld() == to.getWorld()
+                    && (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ())) {
                 event.setTo(new Location(from.getWorld(), from.getX(), from.getY(), from.getZ(),
                         to.getYaw(), to.getPitch()));
             }
