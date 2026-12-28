@@ -175,7 +175,7 @@ final class HubStructureBuilder {
     }
 
     private void planChunks() {
-        int radius = clearPrevious ? OLD_AREA_RADIUS : MOUNTAIN_OUTER;
+        int radius = clearPrevious ? OLD_AREA_RADIUS : RING_RADIUS;
         int minChunkX = Math.floorDiv(centerX - radius, 16);
         int maxChunkX = Math.floorDiv(centerX + radius, 16);
         int minChunkZ = Math.floorDiv(centerZ - radius, 16);
@@ -346,11 +346,12 @@ final class HubStructureBuilder {
     }
 
     private void buildRingLantern(int x, int z) {
-        int y = baseY + RING_CENTER_Y - 4;
-        set(x, y, z, Material.CHAIN);
-        set(x, y - 1, z, Material.LANTERN);
-        set(x + 1, y, z, Material.SPRUCE_TRAPDOOR);
-        set(x - 1, y, z, Material.SPRUCE_TRAPDOOR);
+        for (int y = baseY + RING_CENTER_Y - 1; y >= baseY + RING_CENTER_Y - 7; y--) {
+            set(x, y, z, Material.CHAIN);
+        }
+        set(x, baseY + RING_CENTER_Y - 8, z, Material.LANTERN);
+        set(x + 1, baseY + RING_CENTER_Y - 1, z, Material.SPRUCE_TRAPDOOR);
+        set(x - 1, baseY + RING_CENTER_Y - 1, z, Material.SPRUCE_TRAPDOOR);
     }
 
     private Material mountainBlock(int x, int z, int y, int height) {
