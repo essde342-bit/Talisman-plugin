@@ -100,7 +100,6 @@ final class HubStructureBuilder {
         tasks.add(() -> buildMarketStall(-20, -20, Material.RED_WOOL));
         tasks.add(() -> buildMarketStall(20, -20, Material.GREEN_WOOL));
         tasks.add(() -> buildMarketStall(-20, 20, Material.GREEN_WOOL));
-        tasks.add(() -> buildMarketStall(20, 20, Material.RED_WOOL));
 
         tasks.add(() -> buildSnowman(-27, 8));
         tasks.add(() -> buildSnowman(8, -27));
@@ -108,14 +107,14 @@ final class HubStructureBuilder {
         tasks.add(() -> buildGiftBox(13, 27, Material.GREEN_WOOL));
         tasks.add(() -> buildGiftBox(27, 27, Material.BLUE_WOOL));
 
-        for (int x : new int[]{-42, 42}) {
-            for (int z : new int[]{-30, 30}) {
+        for (int x : new int[]{-36, 36}) {
+            for (int z : new int[]{-25, 25}) {
                 tasks.add(() -> buildSpruceTree(x, z, 9));
             }
         }
 
         // Warm lanterns along the four paths.
-        for (int i = -38; i <= 38; i += 12) {
+        for (int i = -20; i <= 20; i += 10) {
             final int offset = i;
             tasks.add(() -> buildLampPost(offset, -5));
             tasks.add(() -> buildLampPost(offset, 5));
@@ -124,8 +123,8 @@ final class HubStructureBuilder {
         }
 
         // Small snow mounds soften the edge of the village.
-        for (int x : new int[]{-46, -34, 34, 46}) {
-            for (int z : new int[]{-46, -34, 34, 46}) {
+        for (int x : new int[]{-44, 44}) {
+            for (int z : new int[]{-12, 12}) {
                 tasks.add(() -> buildSnowMound(x, z));
             }
         }
@@ -150,6 +149,10 @@ final class HubStructureBuilder {
         int worldX = centerX + x;
         int worldZ = centerZ + z;
         for (int y = minY; y <= maxY; y++) {
+            // Keep the temporary spawn floor in place until the new plaza is finished.
+            if (y == baseY && x * x + z * z <= 25) {
+                continue;
+            }
             if (!world.getBlockAt(worldX, y, worldZ).getType().isAir()) {
                 final int blockY = y;
                 blockWrites.addLast(() ->
