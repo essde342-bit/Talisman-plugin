@@ -121,7 +121,7 @@ final class HubStructureBuilder {
                     world.getChunkAt((int) chunk[0], (int) chunk[1]).load(true);
                     loadedChunks++;
                 }
-                if (!chunksToLoad.isEmpty()) {
+                if (!chunksToLoad.isEmpty() || loadedChunks > 0) {
                     return;
                 }
 
