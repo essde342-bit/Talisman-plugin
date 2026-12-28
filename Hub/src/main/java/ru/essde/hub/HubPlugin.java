@@ -301,43 +301,49 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         int centerX = (int) Math.floor(spawn.getX());
         int centerZ = (int) Math.floor(spawn.getZ());
 
-        boolean legacyStructureGenerated = structureData.getBoolean("void-hub-v1.generated", false)
-                || structureData.getBoolean("void-hub-v2.generated", false);
-        boolean hugeStructureGenerated = structureData.getBoolean("void-hub-v3.generated", false);
-        boolean hugeStructureWasBuilding = structureData.getBoolean("void-hub-v3.building", false);
+        boolean oldStructureGenerated = structureData.getBoolean("void-hub-v1.generated", false)
+                || structureData.getBoolean("void-hub-v2.generated", false)
+                || structureData.getBoolean("void-hub-v3.generated", false);
+        boolean oldStructureWasBuilding = structureData.getBoolean("void-hub-v1.building", false)
+                || structureData.getBoolean("void-hub-v2.building", false)
+                || structureData.getBoolean("void-hub-v3.building", false);
+        boolean winterStructureGenerated = structureData.getBoolean("void-hub-v4.generated", false);
+        boolean winterStructureWasBuilding = structureData.getBoolean("void-hub-v4.building", false);
+        boolean replacePreviousStructure = oldStructureGenerated || oldStructureWasBuilding
+                || winterStructureWasBuilding;
 
-        if (getConfig().getBoolean("structure.enabled", true) && !hugeStructureGenerated) {
+        if (getConfig().getBoolean("structure.enabled", true) && !winterStructureGenerated) {
             try {
-                // Если сервер перезапустился во время стройки, детерминированная генерация
-                // запускается заново: уже установленные блоки просто будут перезаписаны.
-                if (legacyStructureGenerated || hugeStructureWasBuilding || hubWorldFresh
+                if (replacePreviousStructure || hubWorldFresh
                         || isHubStructureAreaAvailable(centerX, centerZ)) {
-                    structureData.set("void-hub-v3.building", true);
+                    structureData.set("void-hub-v4.building", true);
                     saveStructureData();
 
-                    getLogger().info("Запущено поэтапное строительство огромного VOID-хаба. "
-                            + "Генерация выполняется постепенно по тикам.");
+                    getLogger().info("Начато строительство новогодней деревни VOID: домики, ярмарка, "
+                            + "ёлка и объёмные горы высотой до 60 блоков.");
 
                     structureBuilding = true;
                     prepareTemporarySpawnPad(centerX, centerZ);
                     HubStructureBuilder.build(this, hubWorld, centerX, centerZ, platformY,
-                            () -> {
+                            replacePreviousStructure, () -> {
                                 structureBuilding = false;
-                                structureData.set("void-hub-v3.building", false);
-                                structureData.set("void-hub-v3.generated", true);
+                                structureData.set("void-hub-v4.building", false);
+                                structureData.set("void-hub-v4.generated", true);
                                 saveStructureData();
+                                ensureSpawnSupport(getHubSpawn());
                                 hubWorld.setSpawnLocation(getHubSpawn());
-                                getLogger().info("VOID-хаб полностью построен. Точка появления проверена.");
+                                getLogger().info("Новогодний хаб построен. Спавн проверен.");
                             });
                 } else {
-                    getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
-                            + "Существующий мир не изменён.");
+                    getLogger().warning("Новогодний хаб не заменён: в зоне спавна найдены существующие блоки. "
+                            + "Сделайте резервную копию мира или очистите площадку хаба.");
                 }
             } catch (RuntimeException exception) {
                 structureBuilding = false;
-                structureData.set("void-hub-v3.building", false);
+                structureData.set("void-hub-v4.building", false);
                 saveStructureData();
-                getLogger().severe("Не удалось запустить строительство VOID-хаба: " + exception.getMessage());
+                getLogger().severe("Не удалось запустить строительство новогоднего хаба: "
+                        + exception.getMessage());
                 exception.printStackTrace();
             }
         }
@@ -354,15 +360,17 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private void prepareTemporarySpawnPad(int centerX, int centerZ) {
-        // Пока чанки острова подготавливаются, игроки остаются на безопасной площадке.
+        // Clear the spawn column and lay a temporary solid pad while the village is generated.
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
                 if (x * x + z * z > 25) {
                     continue;
                 }
-                if (hubWorld.getBlockAt(centerX + x, platformY, centerZ + z).getType().isAir()) {
-                    hubWorld.getBlockAt(centerX + x, platformY, centerZ + z)
-                            .setType(Material.SMOOTH_QUARTZ, false);
+                hubWorld.getBlockAt(centerX + x, platformY, centerZ + z)
+                        .setType(Material.SMOOTH_QUARTZ, false);
+                for (int y = platformY + 1; y <= platformY + 4; y++) {
+                    hubWorld.getBlockAt(centerX + x, y, centerZ + z)
+                            .setType(Material.AIR, false);
                 }
             }
         }
