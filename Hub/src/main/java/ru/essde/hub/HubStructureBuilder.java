@@ -29,13 +29,16 @@ final class HubStructureBuilder {
     private static final int PAVILION_DISTANCE = 44;
     private static final int PAVILION_HALF = 6;
     private static final int TREE_OFFSET = 28;
-    private static final int BLOCKS_PER_TICK = 6000;
+    private static final int BLOCKS_PER_TICK = 1200;
+    private static final int CHUNKS_PER_TICK = 6;
 
     private final World world;
     private final int centerX;
     private final int centerZ;
     private final int baseY;
     private final Deque<Runnable> tasks = new ArrayDeque<>();
+    private final Deque<Runnable> blockWrites = new ArrayDeque<>();
+    private final Deque<long[]> chunksToLoad = new ArrayDeque<>();
     private int ops;
 
     private HubStructureBuilder(World world, int centerX, int centerZ, int baseY) {
@@ -59,7 +62,21 @@ final class HubStructureBuilder {
         }
         HubStructureBuilder builder = new HubStructureBuilder(world, centerX, centerZ, baseY);
         builder.plan();
+        builder.planChunks();
         builder.start(plugin, onDone);
+    }
+
+    /** Загружаем все чанки области хаба небольшими порциями до установки блоков. */
+    private void planChunks() {
+        int minChunkX = Math.floorDiv(centerX - MOUNTAIN_OUTER, 16);
+        int maxChunkX = Math.floorDiv(centerX + MOUNTAIN_OUTER, 16);
+        int minChunkZ = Math.floorDiv(centerZ - MOUNTAIN_OUTER, 16);
+        int maxChunkZ = Math.floorDiv(centerZ + MOUNTAIN_OUTER, 16);
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                chunksToLoad.addLast(new long[]{chunkX, chunkZ});
+            }
+        }
     }
 
     private void plan() {
@@ -98,14 +115,36 @@ final class HubStructureBuilder {
         new BukkitRunnable() {
             @Override
             public void run() {
-                ops = 0;
-                while (!tasks.isEmpty() && ops < BLOCKS_PER_TICK) {
-                    tasks.poll().run();
+                int loadedChunks = 0;
+                while (!chunksToLoad.isEmpty() && loadedChunks < CHUNKS_PER_TICK) {
+                    long[] chunk = chunksToLoad.pollFirst();
+                    world.getChunkAt((int) chunk[0], (int) chunk[1]).load(true);
+                    loadedChunks++;
                 }
-                if (tasks.isEmpty()) {
+                if (!chunksToLoad.isEmpty()) {
+                    return;
+                }
+
+                ops = 0;
+                while (ops < BLOCKS_PER_TICK) {
+                    Runnable write = blockWrites.pollFirst();
+                    if (write != null) {
+                        write.run();
+                        ops++;
+                        continue;
+                    }
+
+                    Runnable task = tasks.pollFirst();
+                    if (task == null) {
+                        break;
+                    }
+                    task.run();
+                }
+
+                if (tasks.isEmpty() && blockWrites.isEmpty()) {
                     cancel();
                     world.setSpawnLocation(spawnLocation(world, centerX, centerZ, baseY));
-                    world.setGameRule(GameRule.SPAWN_RADIUS, 0); // игроки появляются ровно в центре
+                    world.setGameRule(GameRule.SPAWN_RADIUS, 0);
                     onDone.run();
                 }
             }
@@ -229,14 +268,16 @@ final class HubStructureBuilder {
     }
 
     private void set(int x, int y, int z, Material material) {
-        world.getBlockAt(centerX + x, y, centerZ + z).setType(material, false);
-        ops++;
+        int worldX = centerX + x;
+        int worldZ = centerZ + z;
+        blockWrites.addLast(() -> world.getBlockAt(worldX, y, worldZ).setType(material, false));
     }
 
     private void setLeaves(int x, int y, int z) {
         Leaves leaves = (Leaves) Material.OAK_LEAVES.createBlockData();
         leaves.setPersistent(true);
-        world.getBlockAt(centerX + x, y, centerZ + z).setBlockData(leaves, false);
-        ops++;
+        int worldX = centerX + x;
+        int worldZ = centerZ + z;
+        blockWrites.addLast(() -> world.getBlockAt(worldX, y, worldZ).setBlockData(leaves, false));
     }
 }
