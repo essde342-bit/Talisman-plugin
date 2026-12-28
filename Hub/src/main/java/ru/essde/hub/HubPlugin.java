@@ -438,10 +438,14 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             return configured;
         }
 
-        // Если сохранённая точка стала небезопасной, ищем свободное место у центра хаба.
-        Location center = new Location(hubWorld, 0.5, platformY + 1.0, 0.5, yaw, pitch);
-        if (isSafeHubSpawn(center)) {
-            return center;
+        // Если сохранённая точка стала небезопасной, ищем свободное место рядом с ней.
+        boolean validCoordinates = Double.isFinite(x) && Double.isFinite(z)
+                && Math.abs(x) <= 29_999_984 && Math.abs(z) <= 29_999_984;
+        double anchorX = validCoordinates ? Math.floor(x) + 0.5 : 0.5;
+        double anchorZ = validCoordinates ? Math.floor(z) + 0.5 : 0.5;
+        Location anchor = new Location(hubWorld, anchorX, platformY + 1.0, anchorZ, yaw, pitch);
+        if (isSafeHubSpawn(anchor)) {
+            return anchor;
         }
         for (int radius = 1; radius <= 8; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
@@ -449,15 +453,15 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
                         continue;
                     }
-                    Location candidate = new Location(hubWorld, dx + 0.5, platformY + 1.0,
-                            dz + 0.5, yaw, pitch);
+                    Location candidate = new Location(hubWorld, anchorX + dx, platformY + 1.0,
+                            anchorZ + dz, yaw, pitch);
                     if (isSafeHubSpawn(candidate)) {
                         return candidate;
                     }
                 }
             }
         }
-        return center;
+        return anchor;
     }
 
     private boolean isSafeHubSpawn(Location location) {
