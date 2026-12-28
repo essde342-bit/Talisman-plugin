@@ -738,8 +738,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         if (!isHub(player.getWorld()) || event.getItem() == null
                 || event.getItem().getType() != Material.COMPASS) return;
         Action action = event.getAction();
-        if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK
-                || action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK) {
+        if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
             event.setCancelled(true);
             openServerMenu(player);
         }
@@ -941,7 +940,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             event.setCancelled(true);
             return;
         }
-        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+        if (isHub(event.getBlock().getWorld())) {
             event.setCancelled(true);
         }
     }
