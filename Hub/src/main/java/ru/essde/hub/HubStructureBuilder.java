@@ -5,6 +5,9 @@ import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.type.Door;
 import org.bukkit.block.data.type.Leaves;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -15,91 +18,155 @@ import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /**
- * Хаб: круглый площадь радиусом 62, вокруг горный хребет высотой до 80 блоков.
- * Спавн в центре. Четыре прямые дороги ведут к четырём павильонам разного цвета:
- * север красный, восток жёлтый, юг зелёный, запад фиолетовый.
+ * Cozy winter village hub.
+ * A medium-sized snowy plaza, four detailed timber buildings, market stalls,
+ * a decorated Christmas tree and a thick mountain wall reaching about 60 blocks.
  */
 final class HubStructureBuilder {
-    private static final int RADIUS = 64;
-    private static final int MOUNTAIN_INNER = 62;
-    private static final int MOUNTAIN_OUTER = 100;
-    private static final int MOUNTAIN_MAX = 80;
-    private static final int SPAWN_RADIUS = 9;
-    private static final int PATH_HALF = 3;
-    private static final int PAVILION_DISTANCE = 44;
-    private static final int PAVILION_HALF = 6;
-    private static final int TREE_OFFSET = 28;
-    private static final int BLOCKS_PER_TICK = 1200;
-    private static final int CHUNKS_PER_TICK = 6;
+    private static final int PLAZA_RADIUS = 54;
+    private static final int MOUNTAIN_INNER = 53;
+    private static final int MOUNTAIN_OUTER = 90;
+    private static final int MOUNTAIN_MAX = 60;
+    private static final int OLD_AREA_RADIUS = 100;
+    private static final int CLEAR_MIN_Y = -13;
+    private static final int CLEAR_MAX_Y = 80;
+    private static final int BLOCKS_PER_TICK = 1000;
+    private static final int CHUNKS_PER_TICK = 4;
+    private static final int TASKS_PER_TICK = 32;
 
     private final World world;
     private final int centerX;
     private final int centerZ;
     private final int baseY;
+    private final boolean clearPrevious;
     private final Deque<Runnable> tasks = new ArrayDeque<>();
     private final Deque<Runnable> blockWrites = new ArrayDeque<>();
-    private final Deque<long[]> chunksToLoad = new ArrayDeque<>();
+    private final Deque<int[]> chunksToLoad = new ArrayDeque<>();
     private int ops;
 
-    private HubStructureBuilder(World world, int centerX, int centerZ, int baseY) {
+    private HubStructureBuilder(World world, int centerX, int centerZ, int baseY,
+                                boolean clearPrevious) {
         this.world = world;
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.baseY = baseY;
+        this.clearPrevious = clearPrevious;
     }
 
-    /** Точка спавна: центр острова, взгляд на север. */
     static Location spawnLocation(World world, int centerX, int centerZ, int baseY) {
-        return new Location(world, centerX + 0.5, baseY + 1, centerZ + 0.5, 180f, 0f);
+        return new Location(world, centerX + 0.5, baseY + 1.0, centerZ + 0.5, 180f, 0f);
     }
 
-    static void build(JavaPlugin plugin, World world, int centerX, int centerZ, int baseY, Runnable onDone) {
+    static void build(JavaPlugin plugin, World world, int centerX, int centerZ, int baseY,
+                      boolean clearPrevious, Runnable onDone) {
         Objects.requireNonNull(plugin, "plugin");
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(onDone, "onDone");
         if (!Bukkit.isPrimaryThread()) {
             throw new IllegalStateException("HubStructureBuilder.build must run on the main server thread");
         }
-        HubStructureBuilder builder = new HubStructureBuilder(world, centerX, centerZ, baseY);
+
+        HubStructureBuilder builder = new HubStructureBuilder(world, centerX, centerZ, baseY,
+                clearPrevious);
         builder.plan();
         builder.planChunks();
         builder.start(plugin, onDone);
     }
 
-    /** Загружаем все чанки области хаба небольшими порциями до установки блоков. */
-    private void planChunks() {
-        int minChunkX = Math.floorDiv(centerX - MOUNTAIN_OUTER, 16);
-        int maxChunkX = Math.floorDiv(centerX + MOUNTAIN_OUTER, 16);
-        int minChunkZ = Math.floorDiv(centerZ - MOUNTAIN_OUTER, 16);
-        int maxChunkZ = Math.floorDiv(centerZ + MOUNTAIN_OUTER, 16);
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                chunksToLoad.addLast(new long[]{chunkX, chunkZ});
+    private void plan() {
+        if (clearPrevious) {
+            planPreviousStructureClear();
+        }
+
+        rows(-PLAZA_RADIUS, PLAZA_RADIUS, this::buildFloorRow);
+        rows(-MOUNTAIN_OUTER, MOUNTAIN_OUTER, this::buildMountainRow);
+
+        // Four complete buildings facing the central square.
+        tasks.add(() -> buildCabin(0, -35, 0, 1,
+                Material.SPRUCE_PLANKS, Material.DARK_OAK_PLANKS,
+                Material.RED_WOOL, Material.LIGHT_BLUE_STAINED_GLASS));
+        tasks.add(() -> buildCabin(35, 0, -1, 0,
+                Material.STRIPPED_SPRUCE_WOOD, Material.SPRUCE_PLANKS,
+                Material.GREEN_WOOL, Material.LIGHT_BLUE_STAINED_GLASS));
+        tasks.add(() -> buildCabin(0, 35, 0, -1,
+                Material.OAK_PLANKS, Material.DARK_OAK_PLANKS,
+                Material.RED_WOOL, Material.CYAN_STAINED_GLASS));
+        tasks.add(() -> buildCabin(-35, 0, 1, 0,
+                Material.BIRCH_PLANKS, Material.SPRUCE_PLANKS,
+                Material.GREEN_WOOL, Material.LIGHT_BLUE_STAINED_GLASS));
+
+        // Christmas tree, four market stalls and winter decorations.
+        tasks.add(() -> buildChristmasTree(18, 18));
+        tasks.add(() -> buildMarketStall(-20, -20, Material.RED_WOOL));
+        tasks.add(() -> buildMarketStall(20, -20, Material.GREEN_WOOL));
+        tasks.add(() -> buildMarketStall(-20, 20, Material.GREEN_WOOL));
+        tasks.add(() -> buildMarketStall(20, 20, Material.RED_WOOL));
+
+        tasks.add(() -> buildSnowman(-27, 8));
+        tasks.add(() -> buildSnowman(8, -27));
+        tasks.add(() -> buildGiftBox(26, 13, Material.RED_WOOL));
+        tasks.add(() -> buildGiftBox(13, 27, Material.GREEN_WOOL));
+        tasks.add(() -> buildGiftBox(27, 27, Material.BLUE_WOOL));
+
+        for (int x : new int[]{-42, 42}) {
+            for (int z : new int[]{-30, 30}) {
+                tasks.add(() -> buildSpruceTree(x, z, 9));
+            }
+        }
+
+        // Warm lanterns along the four paths.
+        for (int i = -38; i <= 38; i += 12) {
+            final int offset = i;
+            tasks.add(() -> buildLampPost(offset, -5));
+            tasks.add(() -> buildLampPost(offset, 5));
+            tasks.add(() -> buildLampPost(-5, offset));
+            tasks.add(() -> buildLampPost(5, offset));
+        }
+
+        // Small snow mounds soften the edge of the village.
+        for (int x : new int[]{-46, -34, 34, 46}) {
+            for (int z : new int[]{-46, -34, 34, 46}) {
+                tasks.add(() -> buildSnowMound(x, z));
             }
         }
     }
 
-    private void plan() {
-        rows(-MOUNTAIN_OUTER, MOUNTAIN_OUTER, this::buildFloorRow);
-        for (int layer = 1; layer <= 12; layer++) {
-            final int depth = layer;
-            final int r = MOUNTAIN_OUTER - layer * 8;
-            rows(-r, r, x -> {
-                for (int z = -r; z <= r; z++) {
-                    if (x * x + z * z <= r * r) set(x, baseY - 1 - depth, z, Material.DEEPSLATE);
+    private void planPreviousStructureClear() {
+        int minY = Math.max(world.getMinHeight(), baseY + CLEAR_MIN_Y);
+        int maxY = Math.min(world.getMaxHeight() - 1, baseY + CLEAR_MAX_Y);
+        for (int x = -OLD_AREA_RADIUS; x <= OLD_AREA_RADIUS; x++) {
+            for (int z = -OLD_AREA_RADIUS; z <= OLD_AREA_RADIUS; z++) {
+                if (x * x + z * z > OLD_AREA_RADIUS * OLD_AREA_RADIUS) {
+                    continue;
                 }
-            });
+                final int dx = x;
+                final int dz = z;
+                tasks.add(() -> clearColumn(dx, dz, minY, maxY));
+            }
         }
-        rows(-MOUNTAIN_OUTER, MOUNTAIN_OUTER, this::buildMountainRow);
+    }
 
-        tasks.add(() -> buildPavilion(0, -1, Material.RED_CONCRETE));
-        tasks.add(() -> buildPavilion(1, 0, Material.YELLOW_CONCRETE));
-        tasks.add(() -> buildPavilion(0, 1, Material.LIME_CONCRETE));
-        tasks.add(() -> buildPavilion(-1, 0, Material.PURPLE_CONCRETE));
+    private void clearColumn(int x, int z, int minY, int maxY) {
+        int worldX = centerX + x;
+        int worldZ = centerZ + z;
+        for (int y = minY; y <= maxY; y++) {
+            if (!world.getBlockAt(worldX, y, worldZ).getType().isAir()) {
+                final int blockY = y;
+                blockWrites.addLast(() ->
+                        world.getBlockAt(worldX, blockY, worldZ).setType(Material.AIR, false));
+            }
+        }
+    }
 
-        for (int x : new int[]{-TREE_OFFSET, TREE_OFFSET}) {
-            for (int z : new int[]{-TREE_OFFSET, TREE_OFFSET}) {
-                tasks.add(() -> buildTree(x, z));
+    private void planChunks() {
+        int radius = clearPrevious ? OLD_AREA_RADIUS : MOUNTAIN_OUTER;
+        int minChunkX = Math.floorDiv(centerX - radius, 16);
+        int maxChunkX = Math.floorDiv(centerX + radius, 16);
+        int minChunkZ = Math.floorDiv(centerZ - radius, 16);
+        int maxChunkZ = Math.floorDiv(centerZ + radius, 16);
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                chunksToLoad.addLast(new int[]{chunkX, chunkZ});
             }
         }
     }
@@ -107,7 +174,7 @@ final class HubStructureBuilder {
     private void rows(int from, int to, IntConsumer row) {
         for (int i = from; i <= to; i++) {
             final int value = i;
-            tasks.add(() -> row.accept(value));
+            tasks.addLast(() -> row.accept(value));
         }
     }
 
@@ -117,8 +184,8 @@ final class HubStructureBuilder {
             public void run() {
                 int loadedChunks = 0;
                 while (!chunksToLoad.isEmpty() && loadedChunks < CHUNKS_PER_TICK) {
-                    long[] chunk = chunksToLoad.pollFirst();
-                    world.getChunkAt((int) chunk[0], (int) chunk[1]).load(true);
+                    int[] chunk = chunksToLoad.pollFirst();
+                    world.getChunkAt(chunk[0], chunk[1]).load(true);
                     loadedChunks++;
                 }
                 if (!chunksToLoad.isEmpty() || loadedChunks > 0) {
@@ -126,6 +193,7 @@ final class HubStructureBuilder {
                 }
 
                 ops = 0;
+                int tasksThisTick = 0;
                 while (ops < BLOCKS_PER_TICK) {
                     Runnable write = blockWrites.pollFirst();
                     if (write != null) {
@@ -135,10 +203,11 @@ final class HubStructureBuilder {
                     }
 
                     Runnable task = tasks.pollFirst();
-                    if (task == null) {
+                    if (task == null || tasksThisTick >= TASKS_PER_TICK) {
                         break;
                     }
                     task.run();
+                    tasksThisTick++;
                 }
 
                 if (tasks.isEmpty() && blockWrites.isEmpty()) {
@@ -152,132 +221,365 @@ final class HubStructureBuilder {
     }
 
     private void buildFloorRow(int x) {
-        for (int z = -MOUNTAIN_OUTER; z <= MOUNTAIN_OUTER; z++) {
-            int d = x * x + z * z;
-            if (d > MOUNTAIN_OUTER * MOUNTAIN_OUTER) continue;
-            if (d > RADIUS * RADIUS) {
-                set(x, baseY, z, Material.STONE);
-                set(x, baseY - 1, z, Material.DEEPSLATE);
+        for (int z = -PLAZA_RADIUS; z <= PLAZA_RADIUS; z++) {
+            int distanceSquared = x * x + z * z;
+            if (distanceSquared > PLAZA_RADIUS * PLAZA_RADIUS) {
                 continue;
             }
 
-            boolean path = Math.min(Math.abs(x), Math.abs(z)) <= PATH_HALF;
-            boolean pathEdge = Math.min(Math.abs(x), Math.abs(z)) == PATH_HALF;
             Material floor;
-            if (d <= SPAWN_RADIUS * SPAWN_RADIUS) {
-                floor = d >= (SPAWN_RADIUS - 1) * (SPAWN_RADIUS - 1)
-                        ? Material.SEA_LANTERN : Material.SMOOTH_QUARTZ;
-            } else if (path) {
-                floor = pathEdge ? Material.POLISHED_BLACKSTONE : Material.SMOOTH_STONE;
-                if (pathEdge && Math.max(Math.abs(x), Math.abs(z)) % 6 == 0) floor = Material.SEA_LANTERN;
+            if (distanceSquared <= 64) {
+                floor = distanceSquared >= 49 ? Material.SEA_LANTERN : Material.SMOOTH_QUARTZ;
+            } else if (Math.min(Math.abs(x), Math.abs(z)) <= 3) {
+                boolean edge = Math.min(Math.abs(x), Math.abs(z)) == 3;
+                floor = edge ? Material.POLISHED_BLACKSTONE_BRICKS : Material.POLISHED_ANDESITE;
+                if (edge && Math.max(Math.abs(x), Math.abs(z)) % 8 == 0) {
+                    floor = Material.SEA_LANTERN;
+                }
+            } else if (distanceSquared >= 47 * 47) {
+                floor = Material.POLISHED_DEEPSLATE;
+            } else if (distanceSquared >= 40 * 40) {
+                floor = Material.STONE_BRICKS;
+            } else if ((Math.abs(x) + Math.abs(z)) % 11 == 0) {
+                floor = Material.CALCITE;
             } else {
-                floor = Material.DEEPSLATE_TILES;
+                floor = Material.POLISHED_ANDESITE;
             }
+
             set(x, baseY, z, floor);
-            set(x, baseY - 1, z, Material.DEEPSLATE);
+            if (distanceSquared >= 51 * 51) {
+                set(x, baseY - 1, z, Material.DEEPSLATE);
+            } else if (distanceSquared <= 64) {
+                set(x, baseY - 1, z, Material.QUARTZ_BLOCK);
+            } else {
+                set(x, baseY - 1, z, Material.STONE);
+            }
         }
     }
 
-    /** Высота горы в точке; 0 вне кольца гор. */
+    /** A varied ring of thick, filled mountain massifs, not a thin decorative shell. */
     private int mountainHeight(int x, int z) {
-        double r = Math.sqrt(x * x + z * z);
-        if (r < MOUNTAIN_INNER || r > MOUNTAIN_OUTER) return 0;
+        double radius = Math.sqrt((double) x * x + (double) z * z);
+        if (radius < MOUNTAIN_INNER || radius > MOUNTAIN_OUTER) {
+            return 0;
+        }
 
         double angle = Math.atan2(z, x);
-        double peak = 62 + 12 * Math.sin(5 * angle) + 7 * Math.sin(13 * angle + 2.0);
-        double t = (r - MOUNTAIN_INNER) / (MOUNTAIN_OUTER - MOUNTAIN_INNER);
-        double slope = Math.pow(Math.sin(Math.PI * t), 0.9);
-        double rough = 4 * Math.sin(x * 0.37 + z * 0.11) * Math.cos(z * 0.31 - x * 0.07);
-
-        // 8 блоков у самого края: перепрыгнуть нельзя.
-        int height = (int) Math.round(8 + (peak - 8) * slope + rough * slope);
-        return Math.max(8, Math.min(MOUNTAIN_MAX, height));
+        double t = (radius - MOUNTAIN_INNER) / (MOUNTAIN_OUTER - MOUNTAIN_INNER);
+        double profile = Math.pow(Math.sin(Math.PI * t), 0.56);
+        double ridges = 0.91
+                + 0.08 * Math.sin(5.0 * angle + 0.6)
+                + 0.055 * Math.sin(11.0 * angle - 1.1)
+                + 0.035 * Math.sin(17.0 * angle + 0.9);
+        double roughness = 2.7 * Math.sin(x * 0.19 + z * 0.13)
+                * Math.cos(z * 0.17 - x * 0.09)
+                + 1.6 * Math.sin(x * 0.07 - z * 0.23);
+        int height = (int) Math.round(MOUNTAIN_MAX * profile * ridges + roughness * profile);
+        return Math.max(0, Math.min(MOUNTAIN_MAX, height));
     }
 
-    /** Строим только видимую оболочку горы, внутри она пустая: так в разы быстрее. */
     private void buildMountainRow(int x) {
         for (int z = -MOUNTAIN_OUTER; z <= MOUNTAIN_OUTER; z++) {
             int height = mountainHeight(x, z);
-            if (height == 0) continue;
-
-            int lowest = Math.min(
-                    Math.min(mountainHeight(x + 1, z), mountainHeight(x - 1, z)),
-                    Math.min(mountainHeight(x, z + 1), mountainHeight(x, z - 1)));
-            int from = Math.max(1, Math.min(height, lowest + 1));
-
-            for (int y = from; y <= height; y++) {
-                set(x, baseY + y, z, mountainBlock(x, y, z, height));
+            if (height <= 0) {
+                continue;
+            }
+            int fromY = Math.max(world.getMinHeight(), baseY - 8);
+            int toY = Math.min(world.getMaxHeight() - 1, baseY + height);
+            for (int y = fromY; y <= toY; y++) {
+                set(x, y, z, mountainBlock(x, z, y, height));
             }
         }
     }
 
-    /** Трава внизу, камень с прожилками в середине, снег на вершинах. */
-    private Material mountainBlock(int x, int y, int z, int height) {
-        int noise = Math.floorMod(x * 734287 ^ y * 912271 ^ z * 438289, 10);
-        boolean top = y == height;
-        if (y >= 56 + noise / 2) return Material.SNOW_BLOCK;
-        if (top && y <= 24 + noise) return Material.GRASS_BLOCK;
-        if (noise == 0) return Material.ANDESITE;
-        if (noise == 1) return Material.COBBLESTONE;
-        if (Math.floorMod(y + noise / 4, 11) < 2) return Material.TUFF;
+    private Material mountainBlock(int x, int z, int y, int height) {
+        int depthFromTop = baseY + height - y;
+        int noise = Math.floorMod(x * 734287 ^ y * 912271 ^ z * 438289, 19);
+
+        if (height >= 39 && depthFromTop <= 4) {
+            if (depthFromTop <= 1 || noise % 3 != 0) {
+                return Material.SNOW_BLOCK;
+            }
+            return Material.PACKED_ICE;
+        }
+        if (height >= 25 && depthFromTop <= 2 && noise % 4 == 0) {
+            return Material.SNOW_BLOCK;
+        }
+        if (y <= baseY + 1) {
+            return noise % 4 == 0 ? Material.COBBLED_DEEPSLATE : Material.DEEPSLATE;
+        }
+        if (depthFromTop <= 3 && noise % 5 == 0) {
+            return Material.ANDESITE;
+        }
+        if (noise == 0 || noise == 1) {
+            return Material.COBBLESTONE;
+        }
+        if (noise == 2 || noise == 3) {
+            return Material.TUFF;
+        }
+        if (Math.floorMod(y + noise, 13) < 2) {
+            return Material.ANDESITE;
+        }
         return Material.STONE;
     }
 
-    /** Павильон: четыре колонны, крыша и цветная задняя стена, видная со спавна. */
-    private void buildPavilion(int dirX, int dirZ, Material color) {
-        int px = dirX * PAVILION_DISTANCE;
-        int pz = dirZ * PAVILION_DISTANCE;
-        int p = PAVILION_HALF;
+    private void buildCabin(int cx, int cz, int dirX, int dirZ,
+                            Material wall, Material roof, Material accent, Material glass) {
+        // Foundation and warm wooden floor.
+        for (int u = -8; u <= 8; u++) {
+            for (int v = -7; v <= 7; v++) {
+                boolean edge = Math.abs(u) == 8 || Math.abs(v) == 7;
+                setLocal(cx, cz, u, v, baseY, edge ? Material.STONE_BRICKS : Material.SPRUCE_PLANKS,
+                        dirX, dirZ);
+            }
+        }
 
-        for (int x = -p; x <= p; x++) {
-            for (int z = -p; z <= p; z++) {
-                boolean edge = Math.abs(x) == p || Math.abs(z) == p;
-                boolean corner = Math.abs(x) == p && Math.abs(z) == p;
-                if (edge) set(px + x, baseY, pz + z, color);
-                set(px + x, baseY + 8, pz + z, edge ? color : Material.DARK_OAK_PLANKS);
-                if (corner) {
-                    for (int h = 1; h <= 7; h++) set(px + x, baseY + h, pz + z, Material.POLISHED_BLACKSTONE_BRICKS);
-                }
-                // Задняя стена: сторона, дальняя от центра.
-                if (x * dirX + z * dirZ == p) {
-                    for (int h = 1; h <= 7; h++) set(px + x, baseY + h, pz + z, color);
+        // Timber frame and walls.
+        for (int y = 1; y <= 6; y++) {
+            for (int u = -7; u <= 7; u++) {
+                for (int v = -6; v <= 6; v++) {
+                    boolean perimeter = Math.abs(u) == 7 || Math.abs(v) == 6;
+                    if (!perimeter) {
+                        continue;
+                    }
+                    boolean corner = Math.abs(u) == 7 && Math.abs(v) == 6;
+                    boolean doorway = v == -6 && u == 0 && y <= 2;
+                    boolean frontWindow = v == -6 && (u == -4 || u == -3 || u == 3 || u == 4)
+                            && (y == 3 || y == 4);
+                    boolean sideWindow = Math.abs(u) == 7 && (v == -2 || v == -1 || v == 1 || v == 2)
+                            && (y == 3 || y == 4);
+
+                    if (doorway) {
+                        continue;
+                    }
+                    if (frontWindow || sideWindow) {
+                        setLocal(cx, cz, u, v, baseY + y, glass, dirX, dirZ);
+                    } else if (corner || y == 1 || y == 6) {
+                        setLocal(cx, cz, u, v, baseY + y, Material.STRIPPED_SPRUCE_LOG,
+                                dirX, dirZ);
+                    } else {
+                        setLocal(cx, cz, u, v, baseY + y, wall, dirX, dirZ);
+                    }
                 }
             }
         }
-        set(px, baseY + 7, pz, Material.SEA_LANTERN);
+
+        // Gable walls at the front and back.
+        for (int y = 7; y <= 10; y++) {
+            int halfWidth = (10 - y) * 2;
+            for (int u = -halfWidth; u <= halfWidth; u++) {
+                setLocal(cx, cz, u, -6, baseY + y, wall, dirX, dirZ);
+                setLocal(cx, cz, u, 6, baseY + y, wall, dirX, dirZ);
+            }
+        }
+
+        // Steep stepped roof with snowy edging.
+        for (int u = -8; u <= 8; u++) {
+            int roofY = 10 - (Math.abs(u) + 1) / 2;
+            for (int v = -7; v <= 7; v++) {
+                setLocal(cx, cz, u, v, baseY + roofY, roof, dirX, dirZ);
+                if (Math.abs(u) >= 7 && Math.floorMod(v + u, 4) == 0) {
+                    setLocal(cx, cz, u, v, baseY + roofY + 1, Material.SNOW, dirX, dirZ);
+                }
+            }
+        }
+
+        // Entrance door, front lantern and decorative awning.
+        setDoor(cx, cz, 0, -6, baseY + 1, dirX, dirZ);
+        setLocal(cx, cz, -1, -7, baseY + 4, accent, dirX, dirZ);
+        setLocal(cx, cz, 0, -7, baseY + 4, accent, dirX, dirZ);
+        setLocal(cx, cz, 1, -7, baseY + 4, accent, dirX, dirZ);
+        setLocal(cx, cz, 0, -8, baseY + 4, Material.LANTERN, dirX, dirZ);
+
+        // Interior furnishings and warm light.
+        setLocal(cx, cz, -3, 2, baseY + 1, Material.BARREL, dirX, dirZ);
+        setLocal(cx, cz, 3, 2, baseY + 1, Material.CRAFTING_TABLE, dirX, dirZ);
+        setLocal(cx, cz, 0, 3, baseY + 1, Material.CAMPFIRE, dirX, dirZ);
+        setLocal(cx, cz, 0, 1, baseY + 5, Material.LANTERN, dirX, dirZ);
+
+        // Brick chimney rising above the roof.
+        for (int y = 7; y <= 13; y++) {
+            setLocal(cx, cz, 5, 2, baseY + y, Material.BRICKS, dirX, dirZ);
+        }
+        setLocal(cx, cz, 5, 2, baseY + 14, Material.CAMPFIRE, dirX, dirZ);
+        setLocal(cx, cz, -5, 2, baseY + 7, Material.RED_CARPET, dirX, dirZ);
+        setLocal(cx, cz, 5, -2, baseY + 7, Material.GREEN_CARPET, dirX, dirZ);
     }
 
-    private void buildTree(int x, int z) {
-        for (int dx = -5; dx <= 5; dx++) {
-            for (int dz = -5; dz <= 5; dz++) {
-                boolean edge = Math.abs(dx) == 5 || Math.abs(dz) == 5;
-                set(x + dx, baseY, z + dz, edge ? Material.POLISHED_BLACKSTONE : Material.GRASS_BLOCK);
+    private void setDoor(int cx, int cz, int u, int v, int y, int dirX, int dirZ) {
+        BlockFace facing;
+        if (dirX > 0) {
+            facing = BlockFace.WEST;
+        } else if (dirX < 0) {
+            facing = BlockFace.EAST;
+        } else if (dirZ > 0) {
+            facing = BlockFace.SOUTH;
+        } else {
+            facing = BlockFace.NORTH;
+        }
+
+        Door lower = (Door) Material.SPRUCE_DOOR.createBlockData();
+        lower.setFacing(facing);
+        lower.setHalf(Bisected.Half.BOTTOM);
+        Door upper = (Door) Material.SPRUCE_DOOR.createBlockData();
+        upper.setFacing(facing);
+        upper.setHalf(Bisected.Half.TOP);
+        upper.setHinge(Door.Hinge.LEFT);
+        int wx = centerX + cx + u * -dirZ - v * dirX;
+        int wz = centerZ + cz + u * dirX - v * dirZ;
+        blockWrites.addLast(() -> world.getBlockAt(wx, y, wz).setBlockData(lower, false));
+        blockWrites.addLast(() -> world.getBlockAt(wx, y + 1, wz).setBlockData(upper, false));
+    }
+
+    private void buildMarketStall(int x, int z, Material canopy) {
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                set(x + dx, baseY, z + dz, Material.SPRUCE_PLANKS);
             }
         }
-        for (int h = 1; h <= 7; h++) set(x, baseY + h, z, Material.OAK_LOG);
-        for (int h = 5; h <= 9; h++) {
-            int r = h >= 8 ? 2 : 4;
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    if (dx * dx + dz * dz > r * r + 1) continue;
-                    if (dx == 0 && dz == 0 && h <= 7) continue;
-                    setLeaves(x + dx, baseY + h, z + dz);
+        for (int dx : new int[]{-3, 3}) {
+            for (int dz : new int[]{-2, 2}) {
+                set(x + dx, baseY + 1, z + dz, Material.SPRUCE_FENCE);
+                set(x + dx, baseY + 2, z + dz, Material.SPRUCE_FENCE);
+            }
+        }
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                Material stripe = Math.floorMod(dx + dz, 2) == 0 ? canopy : Material.WHITE_WOOL;
+                set(x + dx, baseY + 3, z + dz, stripe);
+            }
+        }
+        set(x, baseY + 1, z, Material.BARREL);
+        set(x - 1, baseY + 1, z, Material.CHEST);
+        set(x + 1, baseY + 1, z, Material.CRAFTING_TABLE);
+        set(x, baseY + 4, z, Material.LANTERN);
+        set(x - 2, baseY + 1, z - 1, Material.FLOWER_POT);
+        set(x + 2, baseY + 1, z - 1, Material.FLOWER_POT);
+    }
+
+    private void buildChristmasTree(int x, int z) {
+        for (int y = 1; y <= 19; y++) {
+            set(x, baseY + y, z, Material.SPRUCE_LOG);
+        }
+        for (int y = 2; y <= 19; y++) {
+            int radius = y <= 4 ? 5 : Math.max(1, 7 - y / 3);
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dz * dz > radius * radius + 1) {
+                        continue;
+                    }
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    setLeaves(x + dx, baseY + y, z + dz);
                 }
             }
         }
+
+        for (int y : new int[]{5, 8, 11, 14, 17}) {
+            int radius = y <= 5 ? 5 : Math.max(1, 7 - y / 3);
+            set(x + radius, baseY + y, z, Material.RED_CONCRETE);
+            set(x - radius, baseY + y, z, Material.BLUE_CONCRETE);
+            set(x, baseY + y, z + radius, Material.YELLOW_CONCRETE);
+            set(x, baseY + y, z - radius, Material.LIGHT_BLUE_CONCRETE);
+        }
+        set(x, baseY + 20, z, Material.GOLD_BLOCK);
+        set(x, baseY + 21, z, Material.END_ROD);
+        set(x + 2, baseY + 6, z + 2, Material.SEA_LANTERN);
+        set(x - 2, baseY + 10, z - 2, Material.SEA_LANTERN);
+    }
+
+    private void buildSpruceTree(int x, int z, int height) {
+        for (int y = 1; y <= height; y++) {
+            set(x, baseY + y, z, Material.SPRUCE_LOG);
+        }
+        for (int y = 3; y <= height + 3; y += 2) {
+            int radius = Math.max(1, (height + 3 - y) / 2 + 1);
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dz * dz > radius * radius + 1) {
+                        continue;
+                    }
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    setLeaves(x + dx, baseY + y, z + dz);
+                }
+            }
+        }
+        set(x, baseY + height + 4, z, Material.SNOW_BLOCK);
+    }
+
+    private void buildSnowman(int x, int z) {
+        set(x, baseY + 1, z, Material.SNOW_BLOCK);
+        set(x, baseY + 2, z, Material.SNOW_BLOCK);
+        set(x, baseY + 3, z, Material.CARVED_PUMPKIN);
+        set(x - 1, baseY + 2, z, Material.SPRUCE_FENCE);
+        set(x + 1, baseY + 2, z, Material.SPRUCE_FENCE);
+        set(x, baseY + 4, z, Material.SNOW);
+    }
+
+    private void buildGiftBox(int x, int z, Material color) {
+        for (int dx = 0; dx <= 1; dx++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                for (int y = 1; y <= 2; y++) {
+                    set(x + dx, baseY + y, z + dz, color);
+                }
+            }
+        }
+        for (int dx = 0; dx <= 1; dx++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                set(x + dx, baseY + 2, z + dz, Material.WHITE_CARPET);
+            }
+        }
+        set(x, baseY + 3, z, Material.GOLD_BLOCK);
+    }
+
+    private void buildLampPost(int x, int z) {
+        set(x, baseY + 1, z, Material.POLISHED_BLACKSTONE_BRICKS);
+        for (int y = 2; y <= 5; y++) {
+            set(x, baseY + y, z, Material.SPRUCE_FENCE);
+        }
+        set(x, baseY + 6, z, Material.LANTERN);
+        set(x - 1, baseY + 5, z, Material.SPRUCE_TRAPDOOR);
+        set(x + 1, baseY + 5, z, Material.SPRUCE_TRAPDOOR);
+        set(x, baseY + 5, z - 1, Material.SPRUCE_TRAPDOOR);
+        set(x, baseY + 5, z + 1, Material.SPRUCE_TRAPDOOR);
+    }
+
+    private void buildSnowMound(int x, int z) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                int d = dx * dx + dz * dz;
+                if (d <= 2) {
+                    set(x + dx, baseY + 1, z + dz, Material.SNOW_BLOCK);
+                } else if (d <= 5) {
+                    set(x + dx, baseY + 1, z + dz, Material.SNOW);
+                }
+            }
+        }
+    }
+
+    private void setLocal(int cx, int cz, int u, int v, int y, Material material,
+                          int dirX, int dirZ) {
+        int x = cx + u * -dirZ - v * dirX;
+        int z = cz + u * dirX - v * dirZ;
+        set(x, y, z, material);
     }
 
     private void set(int x, int y, int z, Material material) {
         int worldX = centerX + x;
         int worldZ = centerZ + z;
-        blockWrites.addLast(() -> world.getBlockAt(worldX, y, worldZ).setType(material, false));
+        blockWrites.addLast(() ->
+                world.getBlockAt(worldX, y, worldZ).setType(material, false));
     }
 
     private void setLeaves(int x, int y, int z) {
-        Leaves leaves = (Leaves) Material.OAK_LEAVES.createBlockData();
+        Leaves leaves = (Leaves) Material.SPRUCE_LEAVES.createBlockData();
         leaves.setPersistent(true);
         int worldX = centerX + x;
         int worldZ = centerZ + z;
-        blockWrites.addLast(() -> world.getBlockAt(worldX, y, worldZ).setBlockData(leaves, false));
+        blockWrites.addLast(() ->
+                world.getBlockAt(worldX, y, worldZ).setBlockData(leaves, false));
     }
 }
