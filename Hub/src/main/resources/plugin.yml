@@ -1,5 +1,5 @@
 name: Hub
-version: 1.5.3
+version: 1.5.4
 main: ru.essde.hub.HubPlugin
 api-version: '1.21'
 author: essde342-bit
