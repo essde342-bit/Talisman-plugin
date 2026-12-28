@@ -435,9 +435,26 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             return configured;
         }
 
-        // Небезопасную/устаревшую точку заменяем центром платформы.
-        return new Location(hubWorld, Math.floor(x) + 0.5, platformY + 1.0,
-                Math.floor(z) + 0.5, yaw, pitch);
+        // Если сохранённая точка стала небезопасной, ищем свободное место у центра хаба.
+        Location center = new Location(hubWorld, 0.5, platformY + 1.0, 0.5, yaw, pitch);
+        if (isSafeHubSpawn(center)) {
+            return center;
+        }
+        for (int radius = 1; radius <= 8; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
+                        continue;
+                    }
+                    Location candidate = new Location(hubWorld, dx + 0.5, platformY + 1.0,
+                            dz + 0.5, yaw, pitch);
+                    if (isSafeHubSpawn(candidate)) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return center;
     }
 
     private boolean isSafeHubSpawn(Location location) {
