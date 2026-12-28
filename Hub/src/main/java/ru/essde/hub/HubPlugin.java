@@ -951,7 +951,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             event.setCancelled(true);
             return;
         }
-        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+        if (isHub(event.getBlock().getWorld())) {
             event.setCancelled(true);
         }
     }
