@@ -27,6 +27,10 @@ final class HubStructureBuilder {
     private static final int MOUNTAIN_INNER = 53;
     private static final int MOUNTAIN_OUTER = 90;
     private static final int MOUNTAIN_MAX = 60;
+    private static final int RING_RADIUS = 92;
+    private static final int RING_MAJOR_RADIUS = 82;
+    private static final int RING_CENTER_Y = 70;
+    private static final int RING_TUBE_RADIUS = 5;
     private static final int OLD_AREA_RADIUS = 100;
     private static final int CLEAR_MIN_Y = -13;
     private static final int CLEAR_MAX_Y = 80;
@@ -80,6 +84,8 @@ final class HubStructureBuilder {
 
         rows(-PLAZA_RADIUS, PLAZA_RADIUS, this::buildFloorRow);
         rows(-MOUNTAIN_OUTER, MOUNTAIN_OUTER, this::buildMountainRow);
+        // A massive floating winter crown above the mountain rim.
+        rows(-RING_RADIUS, RING_RADIUS, this::buildSkyRingRow);
 
         // Four complete buildings facing the central square.
         tasks.add(() -> buildCabin(0, -35, 0, 1,
@@ -111,6 +117,13 @@ final class HubStructureBuilder {
             for (int z : new int[]{-25, 25}) {
                 tasks.add(() -> buildSpruceTree(x, z, 9));
             }
+        }
+
+        // Four large lanterns hang from the underside of the sky crown.
+        for (int[] point : new int[][]{{0, -82}, {82, 0}, {0, 82}, {-82, 0}}) {
+            final int lx = point[0];
+            final int lz = point[1];
+            tasks.add(() -> buildRingLantern(lx, lz));
         }
 
         // Warm lanterns along the four paths.
@@ -293,6 +306,51 @@ final class HubStructureBuilder {
                 set(x, y, z, mountainBlock(x, z, y, height));
             }
         }
+    }
+
+    /**
+     * Thick circular crown that frames the open sky above the mountain wall.
+     * The cross-section is elliptical, so the ring reads as a solid architectural
+     * structure rather than a one-block outline.
+     */
+    private void buildSkyRingRow(int x) {
+        int minY = Math.max(world.getMinHeight(), baseY + RING_CENTER_Y - RING_TUBE_RADIUS - 1);
+        int maxY = Math.min(world.getMaxHeight() - 1, baseY + RING_CENTER_Y + RING_TUBE_RADIUS + 1);
+        for (int z = -RING_RADIUS; z <= RING_RADIUS; z++) {
+            double radius = Math.sqrt((double) x * x + (double) z * z);
+            double radial = radius - RING_MAJOR_RADIUS;
+            for (int y = minY; y <= maxY; y++) {
+                double vertical = (y - (baseY + RING_CENTER_Y)) / 4.6;
+                double horizontal = radial / 5.2;
+                double shape = horizontal * horizontal + vertical * vertical;
+                if (shape > 1.0) {
+                    continue;
+                }
+
+                Material material;
+                int band = Math.floorMod((int) Math.round(Math.atan2(z, x) * 24), 8);
+                if (vertical > 0.48) {
+                    material = (band == 0 || band == 1)
+                            ? Material.SNOW_BLOCK : Material.QUARTZ_BLOCK;
+                } else if (vertical < -0.55) {
+                    material = Material.POLISHED_BLACKSTONE_BRICKS;
+                } else if (Math.abs(radial) < 1.4 && band < 3) {
+                    material = Material.SPRUCE_PLANKS;
+                } else {
+                    material = (band == 0 || band == 4)
+                            ? Material.DEEPSLATE_BRICKS : Material.POLISHED_ANDESITE;
+                }
+                set(x, y, z, material);
+            }
+        }
+    }
+
+    private void buildRingLantern(int x, int z) {
+        int y = baseY + RING_CENTER_Y - 4;
+        set(x, y, z, Material.CHAIN);
+        set(x, y - 1, z, Material.LANTERN);
+        set(x + 1, y, z, Material.SPRUCE_TRAPDOOR);
+        set(x - 1, y, z, Material.SPRUCE_TRAPDOOR);
     }
 
     private Material mountainBlock(int x, int z, int y, int height) {
