@@ -95,7 +95,7 @@ final class HubStructureBuilder {
                 Material.BIRCH_PLANKS, Material.SPRUCE_PLANKS,
                 Material.GREEN_WOOL, Material.LIGHT_BLUE_STAINED_GLASS));
 
-        // Christmas tree, four market stalls and winter decorations.
+        // Christmas tree, three market stalls and winter decorations.
         tasks.add(() -> buildChristmasTree(18, 18));
         tasks.add(() -> buildMarketStall(-20, -20, Material.RED_WOOL));
         tasks.add(() -> buildMarketStall(20, -20, Material.GREEN_WOOL));
