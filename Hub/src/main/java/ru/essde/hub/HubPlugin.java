@@ -47,6 +47,8 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
@@ -699,6 +701,37 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         });
     }
 
+    // В хабе разрешаем только ПКМ компасом для открытия меню серверов.
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onHubInteraction(PlayerInteractEvent event) {
+        Player player = event.getPlayer();
+        if (!isHub(player.getWorld())) {
+            return;
+        }
+        boolean compassMenu = event.getItem() != null
+                && event.getItem().getType() == Material.COMPASS
+                && (event.getAction() == Action.RIGHT_CLICK_AIR
+                || event.getAction() == Action.RIGHT_CLICK_BLOCK);
+        if (!compassMenu) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHubEntityInteraction(PlayerInteractEntityEvent event) {
+        if (isHub(event.getPlayer().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHubInventoryOpen(InventoryOpenEvent event) {
+        if (event.getPlayer() instanceof Player player && isHub(player.getWorld())
+                && !MENU_TITLE.equals(event.getView().getTitle())) {
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler
     public void onCompassUse(PlayerInteractEvent event) {
         Player player = event.getPlayer();
@@ -886,9 +919,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             event.setCancelled(true);
             return;
         }
-        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+        if (isHub(event.getBlock().getWorld())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage("§cСтроительство в хабе доступно только администраторам.");
         }
     }
 
@@ -898,9 +930,8 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             event.setCancelled(true);
             return;
         }
-        if (isHub(event.getBlock().getWorld()) && !event.getPlayer().hasPermission("hub.build")) {
+        if (isHub(event.getBlock().getWorld())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage("§cРазрушение блоков в хабе доступно только администраторам.");
         }
     }
 
