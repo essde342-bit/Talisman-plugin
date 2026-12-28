@@ -2,6 +2,7 @@ package ru.essde.hub;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRule;
 import org.bukkit.Location;
@@ -70,6 +71,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     private int platformY;
     private int maxExpandRadius;
     private Material platformMaterial;
+    private boolean structureBuilding;
 
     private File inventoryFile;
     private YamlConfiguration inventoryData;
@@ -104,6 +106,7 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         hubWorld = existing;
+        normalizePlatformHeight();
         prepareWorld();
 
         World existingAuthWorld = Bukkit.getWorld(authWorldName);
@@ -264,6 +267,22 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
     }
 
+    private void normalizePlatformHeight() {
+        int min = hubWorld.getMinHeight() + 13;
+        int max = hubWorld.getMaxHeight() - 81;
+        if (min > max) {
+            throw new IllegalStateException("Высота мира не подходит для генерации хаба.");
+        }
+        int adjusted = Math.max(min, Math.min(platformY, max));
+        if (adjusted != platformY) {
+            getLogger().warning("Высота платформы изменена с " + platformY + " на " + adjusted
+                    + ", чтобы вся постройка помещалась в высоту мира.");
+            platformY = adjusted;
+            getConfig().set("platform-y", platformY);
+            saveConfig();
+        }
+    }
+
     private void prepareWorld() {
         hubWorld.setDifficulty(Difficulty.PEACEFUL);
         hubWorld.setPVP(false);
@@ -296,18 +315,25 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
                     getLogger().info("Запущено поэтапное строительство огромного VOID-хаба. "
                             + "Генерация выполняется постепенно по тикам.");
 
+                    structureBuilding = true;
+                    prepareTemporarySpawnPad(centerX, centerZ);
                     HubStructureBuilder.build(this, hubWorld, centerX, centerZ, platformY,
                             () -> {
+                                structureBuilding = false;
                                 structureData.set("void-hub-v3.building", false);
                                 structureData.set("void-hub-v3.generated", true);
                                 saveStructureData();
-                                getLogger().info("Огромный VOID-хаб полностью построен.");
+                                hubWorld.setSpawnLocation(getHubSpawn());
+                                getLogger().info("VOID-хаб полностью построен. Точка появления проверена.");
                             });
                 } else {
                     getLogger().warning("Постройка VOID-хаба пропущена: в зоне спавна уже есть постройки. "
                             + "Существующий мир не изменён.");
                 }
             } catch (RuntimeException exception) {
+                structureBuilding = false;
+                structureData.set("void-hub-v3.building", false);
+                saveStructureData();
                 getLogger().severe("Не удалось запустить строительство VOID-хаба: " + exception.getMessage());
                 exception.printStackTrace();
             }
@@ -316,30 +342,82 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         Chunk spawnChunk = hubWorld.getChunkAt(spawn);
         spawnChunk.load(true);
 
-        // Резервная платформа на случай, если генерация постройки отключена.
-        if (hubWorld.getBlockAt(centerX, platformY, centerZ).getType().isAir()) {
-            hubWorld.getBlockAt(centerX, platformY, centerZ).setType(platformMaterial, false);
+        if (structureBuilding) {
+            prepareTemporarySpawnPad(centerX, centerZ);
+        } else {
+            ensureSpawnSupport(getHubSpawn());
         }
+        hubWorld.setSpawnLocation(getHubSpawn());
+    }
 
-        hubWorld.setSpawnLocation(spawn);
+    private void prepareTemporarySpawnPad(int centerX, int centerZ) {
+        // Пока чанки острова подготавливаются, игроки остаются на безопасной площадке.
+        for (int x = -5; x <= 5; x++) {
+            for (int z = -5; z <= 5; z++) {
+                if (x * x + z * z > 25) {
+                    continue;
+                }
+                if (hubWorld.getBlockAt(centerX + x, platformY, centerZ + z).getType().isAir()) {
+                    hubWorld.getBlockAt(centerX + x, platformY, centerZ + z)
+                            .setType(Material.SMOOTH_QUARTZ, false);
+                }
+            }
+        }
+        ensureSpawnSupport(getHubSpawn());
+    }
+
+    private void ensureSpawnSupport(Location spawn) {
+        if (spawn == null || spawn.getWorld() != hubWorld) {
+            return;
+        }
+        int x = spawn.getBlockX();
+        int y = spawn.getBlockY() - 1;
+        int z = spawn.getBlockZ();
+        if (y < hubWorld.getMinHeight() || y >= hubWorld.getMaxHeight()) {
+            return;
+        }
+        if (hubWorld.getBlockAt(x, y, z).getType().isAir()) {
+            hubWorld.getBlockAt(x, y, z).setType(platformMaterial, false);
+        }
     }
 
     private boolean isHubStructureAreaAvailable(int centerX, int centerZ) {
-        int minY = Math.max(hubWorld.getMinHeight(), platformY - 10);
-        int maxY = Math.min(hubWorld.getMaxHeight() - 1, platformY + 26);
+        int minY = Math.max(hubWorld.getMinHeight(), platformY - 13);
+        int maxY = Math.min(hubWorld.getMaxHeight() - 1, platformY + 80);
+        int minChunkX = Math.floorDiv(centerX - 100, 16);
+        int maxChunkX = Math.floorDiv(centerX + 100, 16);
+        int minChunkZ = Math.floorDiv(centerZ - 100, 16);
+        int maxChunkZ = Math.floorDiv(centerZ + 100, 16);
 
-        // The enlarged v2 structure spans approximately 70 blocks from the center.
-        for (int x = -72; x <= 72; x++) {
-            for (int z = -72; z <= 72; z++) {
-                for (int y = minY; y <= maxY; y++) {
-                    Material type = hubWorld.getBlockAt(centerX + x, y, centerZ + z).getType();
-                    if (type.isAir()) {
-                        continue;
+        // Проверяем всю область, которую генератор действительно изменит, включая горы.
+        // Снимки чанков уменьшают накладные расходы по сравнению с миллионами getBlockAt().
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                Chunk chunk = hubWorld.getChunkAt(chunkX, chunkZ);
+                chunk.load(true);
+                ChunkSnapshot snapshot = chunk.getChunkSnapshot(false, false, false);
+                int chunkBaseX = chunkX << 4;
+                int chunkBaseZ = chunkZ << 4;
+
+                for (int localX = 0; localX < 16; localX++) {
+                    int dx = chunkBaseX + localX - centerX;
+                    for (int localZ = 0; localZ < 16; localZ++) {
+                        int dz = chunkBaseZ + localZ - centerZ;
+                        if (dx * dx + dz * dz > 100 * 100) {
+                            continue;
+                        }
+                        for (int y = minY; y <= maxY; y++) {
+                            Material type = snapshot.getBlockType(localX, y, localZ);
+                            if (type.isAir()) {
+                                continue;
+                            }
+                            if (y == platformY && Math.abs(dx) <= 5 && Math.abs(dz) <= 5
+                                    && (type == platformMaterial || type == Material.SMOOTH_QUARTZ)) {
+                                continue;
+                            }
+                            return false;
+                        }
                     }
-                    if (y == platformY && type == platformMaterial) {
-                        continue;
-                    }
-                    return false;
                 }
             }
         }
@@ -347,14 +425,42 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
     }
 
     private Location getHubSpawn() {
-        return new Location(
-                hubWorld,
-                getConfig().getDouble("spawn.x", 0.5),
-                getConfig().getDouble("spawn.y", platformY + 1.0),
-                getConfig().getDouble("spawn.z", 0.5),
-                (float) getConfig().getDouble("spawn.yaw", 0.0),
-                (float) getConfig().getDouble("spawn.pitch", 0.0)
-        );
+        double x = getConfig().getDouble("spawn.x", 0.5);
+        double y = getConfig().getDouble("spawn.y", platformY + 1.0);
+        double z = getConfig().getDouble("spawn.z", 0.5);
+        float yaw = (float) getConfig().getDouble("spawn.yaw", 0.0);
+        float pitch = (float) getConfig().getDouble("spawn.pitch", 0.0);
+        Location configured = new Location(hubWorld, x, y, z, yaw, pitch);
+        if (isSafeHubSpawn(configured)) {
+            return configured;
+        }
+
+        // Небезопасную/устаревшую точку заменяем центром платформы.
+        return new Location(hubWorld, Math.floor(x) + 0.5, platformY + 1.0,
+                Math.floor(z) + 0.5, yaw, pitch);
+    }
+
+    private boolean isSafeHubSpawn(Location location) {
+        if (location == null || location.getWorld() != hubWorld
+                || !Double.isFinite(location.getX()) || !Double.isFinite(location.getY())
+                || !Double.isFinite(location.getZ())) {
+            return false;
+        }
+        int y = location.getBlockY();
+        if (y <= hubWorld.getMinHeight() || y >= hubWorld.getMaxHeight() - 1) {
+            return false;
+        }
+
+        Material support = hubWorld.getBlockAt(location.getBlockX(), y - 1, location.getBlockZ()).getType();
+        if (!support.isSolid() || support == Material.MAGMA_BLOCK || support == Material.CAMPFIRE
+                || support == Material.SOUL_CAMPFIRE || support == Material.FIRE
+                || support == Material.SOUL_FIRE || support == Material.LAVA
+                || support == Material.CACTUS || support == Material.WITHER_ROSE) {
+            return false;
+        }
+
+        return hubWorld.getBlockAt(location.getBlockX(), y, location.getBlockZ()).isPassable()
+                && hubWorld.getBlockAt(location.getBlockX(), y + 1, location.getBlockZ()).isPassable();
     }
 
     private void prepareAuthWorld() {
@@ -540,7 +646,9 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
         }
         World namedWorld = Bukkit.getWorld("world");
         if (namedWorld != null && !isHub(namedWorld)) return namedWorld;
-        return Bukkit.getWorlds().stream().filter(world -> !isHub(world)).findFirst().orElse(null);
+        return Bukkit.getWorlds().stream()
+                .filter(world -> !isHub(world) && !isAuthWorld(world))
+                .findFirst().orElse(null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -875,6 +983,16 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             return;
         }
 
+        if (structureBuilding) {
+            Location from = event.getFrom();
+            Location to = event.getTo();
+            if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
+                event.setTo(new Location(from.getWorld(), from.getX(), from.getY(), from.getZ(),
+                        to.getYaw(), to.getPitch()));
+            }
+            return;
+        }
+
         if (event.getTo().getY() < 0.0) {
             Location safe = getHubSpawn();
             safe.setYaw(event.getTo().getYaw());
@@ -942,6 +1060,10 @@ public final class HubPlugin extends JavaPlugin implements Listener, CommandExec
             }
 
             Location location = player.getLocation();
+            if (!isSafeHubSpawn(location)) {
+                sender.sendMessage("§cЗдесь небезопасно ставить спавн. Встань на твёрдый блок с двумя свободными блоками над ним.");
+                return true;
+            }
             getConfig().set("spawn.x", location.getX());
             getConfig().set("spawn.y", location.getY());
             getConfig().set("spawn.z", location.getZ());
